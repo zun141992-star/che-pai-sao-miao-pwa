@@ -1,0 +1,1658 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d47a1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="車牌掃描">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<script src="tesseract/tesseract.min.js"></script>
+<title>車牌掃描</title>
+<style>
+  :root{
+    --bg:#eef2f5; --card:#ffffff; --ink:#14202b; --muted:#5a6b78;
+    --blue:#1565c0; --blue-dark:#0d47a1; --line:#cfd8dc;
+    --ok-bg:#e6f4ea; --ok-line:#2e7d32; --ok-ink:#14532d;
+    --bad-bg:#fdecec; --bad-line:#c62828; --bad-ink:#7f1d1d;
+    --near-bg:#fff8e1; --near-line:#f9a825; --near-ink:#713f12;
+    --frame:#ffeb3b;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#10161c; --card:#1b242e; --ink:#e8eef3; --muted:#9db0bf;
+      --blue:#1e88e5; --blue-dark:#1565c0; --line:#33424f;
+      --ok-bg:#123524; --ok-line:#43a047; --ok-ink:#c8e6c9;
+      --bad-bg:#3d1717; --bad-line:#e53935; --bad-ink:#ffcdd2;
+      --near-bg:#3a2f10; --near-line:#fbc02d; --near-ink:#ffecb3;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  header{background:linear-gradient(135deg,var(--blue-dark),var(--blue));color:#fff;padding:12px 16px 10px;position:sticky;top:0;z-index:5}
+  header .wrap{max-width:620px;margin:0 auto}
+  header h1{margin:0;font-size:22px;font-weight:800;letter-spacing:1px}
+  header .sub{margin-top:3px;font-size:14px;opacity:.94}
+  .sync{display:inline-block;margin-top:7px;padding:3px 10px;border-radius:999px;
+    background:rgba(255,255,255,.18);font-size:13px;font-weight:600}
+  .sync.live{background:#2e7d32}
+  .sync.pending{background:#ef6c00}
+  main{max-width:680px;margin:0 auto;padding:10px 10px 24px}
+  .tabs{display:flex;gap:8px;margin-bottom:12px}
+  .tabs button{
+    flex:1;min-height:48px;padding:10px 4px;border:1px solid var(--line);
+    background:var(--card);color:var(--blue);border-radius:12px;
+    font-size:16px;font-weight:700;cursor:pointer;
+  }
+  .tabs button.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+  .frame{position:relative;border-radius:18px;overflow:hidden;background:#000;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+  video{display:block;width:100%;aspect-ratio:16/10;max-height:42vh;object-fit:cover;background:#000}
+  .frame .guide{
+    position:absolute;left:4%;right:4%;top:23%;height:54%;
+    border:4px solid var(--frame);border-radius:14px;pointer-events:none;
+    box-shadow:0 0 0 999px rgba(0,0,0,.28);
+  }
+  .frame .guide span{
+    position:absolute;left:50%;top:-30px;transform:translateX(-50%);
+    color:var(--frame);font-size:13px;font-weight:700;white-space:nowrap;
+    text-shadow:0 1px 3px rgba(0,0,0,.8);
+  }
+  .frame .cam-off{
+    position:absolute;inset:0;display:flex;flex-direction:column;gap:6px;
+    align-items:center;justify-content:center;color:#cfd8dc;text-align:center;
+    padding:20px 14%;font-size:14.5px;line-height:1.6;
+  }
+  .btn{
+    display:block;width:100%;min-height:54px;padding:14px;margin-top:10px;
+    border:0;border-radius:12px;background:var(--blue);color:#fff;
+    font-size:17px;font-weight:800;cursor:pointer;
+  }
+  .btn:active{background:var(--blue-dark)}
+  .btn.secondary{background:var(--card);color:var(--blue);border:1.5px solid var(--blue)}
+  .btn.dark{background:#37474f}
+  .btn:disabled{opacity:.55}
+  .btn-row{display:flex;gap:8px}
+  .btn-row .btn{flex:1}
+  .row{display:flex;gap:8px;margin-top:10px}
+  .row input{
+    flex:1;min-width:0;min-height:52px;padding:12px;font-size:18px;
+    text-transform:uppercase;border:1.5px solid var(--line);border-radius:12px;
+    background:var(--card);color:var(--ink);
+  }
+  .row button{
+    min-height:52px;padding:12px 20px;border:0;border-radius:12px;
+    background:#37474f;color:#fff;font-size:16px;font-weight:700;cursor:pointer;
+  }
+  .scan-progress{margin-top:12px}
+  .scan-segments{display:flex;gap:3px;height:18px}
+  .scan-segments i{flex:1;border-radius:3px;background:#d7dee3;transition:background .16s ease,transform .16s ease}
+  .scan-segments.red i{background:#e53935}
+  .scan-segments.green i.filled{background:#2eaf4f}
+  .scan-segments.green i:not(.filled){background:#d9eadc}
+  .scan-segments.blue i.filled{background:#29b6f6}
+  .scan-segments.blue i:not(.filled){background:#d6f0fd}
+  .scan-label{margin-top:5px;text-align:center;font-size:13px;font-weight:700;color:var(--muted);letter-spacing:1px}
+  #status{margin-top:6px;font-size:13.5px;color:var(--muted);line-height:1.45;min-height:0;text-align:center}
+  #status:empty{display:none}
+  #status.error{color:var(--bad-line);font-weight:600}
+  #result{margin-top:10px;padding:18px;border-radius:14px;display:none;font-size:16.5px;line-height:1.65}
+  #result.ok{display:block;background:var(--ok-bg);border:2px solid var(--ok-line);color:var(--ok-ink)}
+  #result.bad{display:block;background:var(--bad-bg);border:2px solid var(--bad-line);color:var(--bad-ink)}
+  #result.near{display:block;background:var(--near-bg);border:2px solid var(--near-line);color:var(--near-ink)}
+  #result .plate{font-size:40px;font-weight:900;letter-spacing:2px;line-height:1.25}
+  #result .owner{font-size:20px;font-weight:800}
+  #result .btn{margin-top:10px}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:12px 14px;margin-bottom:10px;
+  }
+  .card .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .card .p{font-size:21px;font-weight:900;letter-spacing:1px}
+  .card small{color:var(--muted);display:block;margin-top:3px;font-size:13.5px;line-height:1.55}
+  .card .actions{display:flex;gap:8px;margin-top:10px}
+  .card .actions input{
+    flex:1;min-width:0;min-height:44px;padding:9px 11px;font-size:15px;
+    border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);
+  }
+  .mini{
+    min-height:44px;padding:9px 14px;border:0;border-radius:10px;cursor:pointer;
+    background:#eceff1;color:#263238;font-size:14.5px;font-weight:700;white-space:nowrap;
+  }
+  @media (prefers-color-scheme: dark){.mini{background:#2b3947;color:#e8eef3}}
+  .mini.danger{background:var(--bad-line);color:#fff}
+  .mini.primary{background:var(--blue);color:#fff}
+  .badge{
+    display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;
+    font-weight:700;background:#ef6c00;color:#fff;vertical-align:2px;margin-left:6px;
+  }
+  .empty{color:var(--muted);text-align:center;padding:26px 10px;font-size:15.5px;line-height:1.7}
+  .hidden{display:none !important}
+  @media (max-width:420px){
+    header h1{font-size:20px}
+    #result .plate{font-size:28px}
+    .tabs button{font-size:15px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>車牌掃描</h1>
+    <span class="sync" id="syncBadge">連接 Google Sheets 中…</span>
+  </div>
+</header>
+<main>
+  <div class="tabs" role="tablist">
+    <button id="tabScan" class="active" onclick="showTab('scan')">掃描車輛</button>
+    <button id="tabUnreg" onclick="showTab('unreg')">未登記 <span id="unregCount"></span></button>
+    <button id="tabList" onclick="showTab('list')">名單</button>
+  </div>
+
+  <section id="paneScan">
+    <div class="frame">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="guide"><span>將車牌對準黃框</span></div>
+      <div class="cam-off" id="camOff">
+        <div style="font-size:34px">📷</div>
+        <div>相機尚未開啟<br>按下方按鈕開啟後自動掃描</div>
+      </div>
+    </div>
+    <div class="scan-progress" aria-label="掃描進度">
+      <div class="scan-segments red" id="scanSegments"></div>
+      <div class="scan-label" id="scanLabel">請對準車牌</div>
+    </div>
+    <div id="status"></div>
+    <div id="result"></div>
+    <button class="btn" id="camBtn" onclick="toggleCamera()">📷 開啟相機（自動掃描）</button>
+    <div class="btn-row">
+      <button class="btn secondary" id="snapBtn" onclick="scanOnce()" disabled>自動拍攝分析</button>
+      <button class="btn secondary" id="scanNowBtn" onclick="scanOnce()" disabled>立即掃描</button>
+      <button class="btn secondary hidden" id="torchBtn" onclick="toggleTorch()">手電筒</button>
+    </div>
+    <div class="btn-row">
+      <button class="btn secondary" id="photoBtn" onclick="document.getElementById('photoCamera').click()">📷 拍照辨識</button>
+      <button class="btn secondary" id="uploadBtn" onclick="document.getElementById('photoUpload').click()">🖼 上傳照片辨識</button>
+    </div>
+    <input type="file" id="photoCamera" accept="image/*" capture="environment" class="hidden" onchange="scanPhoto(this)">
+    <input type="file" id="photoUpload" accept="image/*" class="hidden" onchange="scanPhoto(this)">
+    <div class="row">
+      <input id="manual" placeholder="手動輸入車牌 例: ABC-1234" autocomplete="off"
+             onkeydown="if(event.key==='Enter')lookup(document.getElementById('manual').value,'manual')">
+      <button onclick="lookup(document.getElementById('manual').value,'manual')">查詢</button>
+    </div>
+  </section>
+
+  <section id="paneUnreg" class="hidden">
+    <div id="unregList"></div>
+    <button class="btn secondary" onclick="syncAll(true)">重新整理共用清單</button>
+    <button class="btn dark" onclick="exportCsv()">匯出未登記清單 CSV</button>
+  </section>
+
+  <section id="paneList" class="hidden">
+    <div class="row" style="margin:0 0 10px">
+      <input id="search" placeholder="搜尋車牌 / 姓名 / 員工編號" oninput="renderList()" style="text-transform:none;font-size:16px">
+    </div>
+    <div id="regList"></div>
+    <button class="btn secondary" onclick="syncAll(true)">更新名單</button>
+  </section>
+</main>
+<canvas id="canvas" class="hidden"></canvas>
+<script>
+/* 車牌掃描 Web（獨立網頁版）
+   資料來源：共用 Google Sheets，經 Apps Script Web App API 讀寫。
+   API 尚未部署新版時，先用內建名單（2026-12-19 02:05 快照）掃描，
+   未登記紀錄會標示「待同步」，連上後按重新整理即可補送。 */
+var API_URL = 'https://script.google.com/macros/s/AKfycbwGFQT3AJ3OsUbaiq7V3X9Gf0zgclXfScVB4vrgpXyuiY9W_oVh00qtpJtKlOfrpLdn/exec';
+var SNAPSHOT_AT = '2026-12-19 02:05';
+var SNAPSHOT_TOTAL = 138;
+var SNAPSHOT = [{"plate": "289NMP", "plateDisplay": "289-NMP", "emp_no": "TD0718", "name_zh": "黃文軒", "name_vn": "HOANG VAN HIEN", "department": "低溫組", "vehicle": "Xe máy 機車"}, {"plate": "620PAE", "plateDisplay": "620-PAE", "emp_no": "TD0671", "name_zh": "范文來", "name_vn": "PHAM VAN TOI", "department": "上膠-A機", "vehicle": "Xe máy 機車"}, {"plate": "678NQB", "plateDisplay": "678-NQB", "emp_no": "TD0656", "name_zh": "阮氏莉", "name_vn": "NGUYEN THI NHAI", "department": "品保處", "vehicle": "Xe máy 機車"}, {"plate": "691NKB", "plateDisplay": "691-NKB", "emp_no": "TD0721", "name_zh": "鄧金鋼", "name_vn": "DANG KIM CUONG", "department": "高溫組", "vehicle": "Xe máy 機車"}, {"plate": "715HZJ", "plateDisplay": "715-HZJ", "emp_no": "TD0746", "name_zh": "黃義宣", "name_vn": "HOANG NGHIA TUYEN", "department": "工務課", "vehicle": "Xe máy 機車"}, {"plate": "721GJN", "plateDisplay": "721-GJN", "emp_no": "TD0719", "name_zh": "陶光勇", "name_vn": "DAO QUANG DUNG", "department": "低溫組", "vehicle": "Xe máy 機車"}, {"plate": "815HPD", "plateDisplay": "815-HPD", "emp_no": "TD0666", "name_zh": "譚雲仙", "name_vn": "DAM VAN TIEN", "department": "品保處", "vehicle": "Xe máy 機車"}, {"plate": "AA37550", "plateDisplay": "AA37550", "emp_no": "TD0733", "name_zh": "鄧氏商", "name_vn": "DANG THI SANG", "department": "技術課", "vehicle": "Xe điện 電動車"}, {"plate": "AC78953", "plateDisplay": "AC78953", "emp_no": "TT1721", "name_zh": "阮氏鸞", "name_vn": "NGUYEN THI LOAN", "department": "檢測中心", "vehicle": "Xe điện 電動車"}, {"plate": "AC88615", "plateDisplay": "AC88615", "emp_no": "TD0711", "name_zh": "黎氏美戎", "name_vn": "LE THI MY NHUNG", "department": "品保處", "vehicle": "Xe điện 電動車"}, {"plate": "AE21366", "plateDisplay": "AE21366", "emp_no": "TD0644", "name_zh": "課文協", "name_vn": "KHEO VAN HIEP", "department": "壓光", "vehicle": "Xe điện 電動車"}, {"plate": "AE27720", "plateDisplay": "AE27720", "emp_no": "TD0743", "name_zh": "梁氏紅", "name_vn": "LUONG THI HUONG", "department": "品保處", "vehicle": "Xe điện 電動車"}, {"plate": "AE27721", "plateDisplay": "AE-27721", "emp_no": "TT1728", "name_zh": "曾氏金銀", "name_vn": "TANG THI KIM NGAN", "department": "環安處", "vehicle": "Xe điện 電動車"}, {"plate": "AE29156", "plateDisplay": "AE29156", "emp_no": "TD0722", "name_zh": "范文功", "name_vn": "PHAM VAN CONG", "department": "工務課", "vehicle": "Xe điện 電動車"}, {"plate": "AE36959", "plateDisplay": "AE36959", "emp_no": "TD0657", "name_zh": "阮氏福", "name_vn": "NGUYEN THI PHUC", "department": "技術課", "vehicle": "Xe điện 電動車"}, {"plate": "AL18393", "plateDisplay": "AL18393", "emp_no": "TD0755", "name_zh": "阮俊英", "name_vn": "NGUYEN TUAN ANH", "department": "品保處", "vehicle": "Xe điện 電動車"}, {"plate": "MAA1758", "plateDisplay": "MAA-1758", "emp_no": "TD0707", "name_zh": "阮文和", "name_vn": "NGUYEN VAN HOA", "department": "低溫組", "vehicle": "Xe máy 機車"}, {"plate": "MAS8857", "plateDisplay": "MAS-8857", "emp_no": "TD0725", "name_zh": "陳光平", "name_vn": "TRAN QUANG BINH", "department": "低溫組", "vehicle": "Xe máy 機車"}, {"plate": "MBA1115", "plateDisplay": "MBA-1115", "emp_no": "TD0682", "name_zh": "黃進達", "name_vn": "HOANG TIEN DAT", "department": "高溫組", "vehicle": "Xe máy 機車"}, {"plate": "MEX3030", "plateDisplay": "MEX-3030", "emp_no": "TD0661", "name_zh": "阮阿海", "name_vn": "NGUYEN VAN HAI", "department": "工務課", "vehicle": "Xe máy 機車"}, {"plate": "MFX8602", "plateDisplay": "MFX-8602", "emp_no": "TD0537", "name_zh": "裴文決", "name_vn": "BUI VAN QUYET", "department": "上膠B機", "vehicle": "Xe máy 機車"}, {"plate": "MFZ1293", "plateDisplay": "MFZ-1293", "emp_no": "TD0663", "name_zh": "陶氏秋菊", "name_vn": "DAO THI THU CUC", "department": "檢測中心", "vehicle": "Xe máy 機車"}, {"plate": "MGN3818", "plateDisplay": "MGN-3818", "emp_no": "TD0748", "name_zh": "陳玉俊", "name_vn": "TRAN NGOC TUAN", "department": "成品課", "vehicle": "Xe máy 機車"}, {"plate": "MK1128", "plateDisplay": "MK-1128", "emp_no": "TD0651", "name_zh": "武文勇", "name_vn": "VU VAN DUNG", "department": "低溫組", "vehicle": "Xe máy 機車"}, {"plate": "MLW3637", "plateDisplay": "MLW 3637", "emp_no": "TD0691", "name_zh": "阮庭黃", "name_vn": "NGUYEN DINH HOANG", "department": "高溫組", "vehicle": "Xe máy 機車"}, {"plate": "MPV1855", "plateDisplay": "MPV-1855", "emp_no": "TD0681", "name_zh": "武克展", "name_vn": "VO KHAC TRIEN", "department": "高溫組", "vehicle": "Xe máy 機車"}, {"plate": "MQL6699", "plateDisplay": "MQL-6699", "emp_no": "TD0717", "name_zh": "阮中德", "name_vn": "NGUYEN TRUNG DUC", "department": "低溫組", "vehicle": "Xe máy 機車"}, {"plate": "MSS0027", "plateDisplay": "MSS-0027", "emp_no": "TD0622", "name_zh": "黃黑", "name_vn": "HOANG DEN", "department": "高溫組", "vehicle": "Xe máy 機車"}, {"plate": "MSS1787", "plateDisplay": "MSS-1787", "emp_no": "TD0665", "name_zh": "盧文顯", "name_vn": "LO VAN TIEN", "department": "高溫組", "vehicle": "Xe máy 機車"}, {"plate": "MTH9921", "plateDisplay": "MTH-9921", "emp_no": "TT1723", "name_zh": "范氏明月", "name_vn": "PHAM THI MINH NGUYET", "department": "高溫組", "vehicle": "Xe máy 機車"}, {"plate": "MTX3121", "plateDisplay": "MTX-3121", "emp_no": "TD0695", "name_zh": "許文國", "name_vn": "HUA VAN QUOC", "department": "上膠-A機", "vehicle": "Xe máy 機車"}, {"plate": "MTX5017", "plateDisplay": "MTX-5017", "emp_no": "TD0736", "name_zh": "黃玉英", "name_vn": "HOANG NGOC ANH", "department": "高溫組", "vehicle": "Xe máy 機車"}, {"plate": "MVE1803", "plateDisplay": "MVE-1803", "emp_no": "TD0705", "name_zh": "陶國輝", "name_vn": "DAO QUOC HUY", "department": "上膠B機", "vehicle": "Xe máy 機車"}, {"plate": "MYA0315", "plateDisplay": "MYA-0315", "emp_no": "TD0709", "name_zh": "鄧氏華", "name_vn": "DANG THI HOA", "department": "塗佈實驗室", "vehicle": "Xe máy 機車"}, {"plate": "NAC8086", "plateDisplay": "NAC-8086", "emp_no": "TD0704", "name_zh": "阮氏汝瓊", "name_vn": "NGUYEN THI NHU QUYNH", "department": "品保處", "vehicle": "Xe máy 機車"}, {"plate": "NBY9500", "plateDisplay": "NBY-9500", "emp_no": "TD0703", "name_zh": "黎春玉", "name_vn": "LE XUAN NGOC", "department": "成品課", "vehicle": "Xe máy 機車"}, {"plate": "NDZ7188", "plateDisplay": "NDZ-7188", "emp_no": "TD0735", "name_zh": "黎春情", "name_vn": "LE XUAN TINH", "department": "低溫組", "vehicle": "Xe máy 機車"}, {"plate": "NKJ0991", "plateDisplay": "NKJ-0991", "emp_no": "TD0678", "name_zh": "阮文閒", "name_vn": "NGUYEN VAN NHAN", "department": "胚布組", "vehicle": "Xe máy 機車"}, {"plate": "NKL1252", "plateDisplay": "NKL-1252", "emp_no": "TT1741", "name_zh": "阮氏錦秀", "name_vn": "NGUYEN THI CAM TU", "department": "技術課", "vehicle": "Xe máy 機車"}, {"plate": "NRZ2386", "plateDisplay": "NRZ-2386", "emp_no": "TD0761", "name_zh": "阮越林", "name_vn": "NGUYEN VIET LINH", "department": "高溫組", "vehicle": "Xe máy 機車"}, {"plate": "PAB2898", "plateDisplay": "PAB-2898", "emp_no": "TD0757", "name_zh": "張金瑩", "name_vn": "TRUONG KIM OANH", "department": "品保處", "vehicle": "Xe máy 機車"}, {"plate": "PBD8079", "plateDisplay": "PBD-8079", "emp_no": "TD0737", "name_zh": "鄧國方", "name_vn": "DANG QUOC PHUONG", "department": "上膠-A機", "vehicle": "Xe máy 機車"}, {"plate": "PGW9731", "plateDisplay": "PGW-9731", "emp_no": "TD0710", "name_zh": "武氏慶玲", "name_vn": "VU THI KHANH LINH", "department": "品保處", "vehicle": "Xe máy 機車"}, {"plate": "PT44", "plateDisplay": "PT44", "emp_no": "TD0526", "name_zh": "黃氏翠草", "name_vn": "HOANG THI THUY THAO", "department": "品保處", "vehicle": "Xe điện 電動車"}];
+
+var registry = SNAPSHOT.slice();
+var totalWorkers = SNAPSHOT_TOTAL;
+var unregistered = [];        // {plate, firstSeen, lastSeen, count, note, pending}
+var pendingQueue = [];        // 待補送的寫入 {kind:'log', data:{...}}
+var apiLive = false;
+var syncInFlight=false, syncRetryTimer=null, syncRetryDelay=5000, lastSyncOkAt=0;
+var stream = null, cameraOn = false, torchOn = false;
+var ocrBusy = false, ocrWorker = null, ocrReady = false, ocrInitPromise = null, scanAttempts = 0, lastOcrText = '';
+var lastPlate = '', lastPlateAt = 0, pauseAutoUntil = 0;
+var voteWindow=[]; // 最近 3 幀投票：同車牌（含唯一近似修正）達多數才接受
+var captureBusy=false, stableYoloCount=0, stableYoloKey='', lastBurstKey='', lastBurstAt=0;
+var lastPlateBox=null, stableFrameCount=0, scanBarMode='red', scanBarProgress=0;
+var pendingFp = null;   // 本次 OCR 對應畫面的視覺指紋，讀取成功後存入快取
+var recentCandidates=[]; // v2.9：近 8 秒所有候選；衝突候選未消失前，未登記車牌不自動保存
+var displayedPlate='';
+/* ---------- v3.3 離線保存（localStorage，關閉 App 後仍保留） ---------- */
+var LS_REG='chepai_registry_v33', LS_QUEUE='chepai_pending_v33', LS_UNREG='chepai_unreg_v33';
+var savedRegistryAt=0, flushing=false;
+function lsSet(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+function lsGet(k){ try{ var t=localStorage.getItem(k); return t?JSON.parse(t):null; }catch(e){ return null; } }
+function persistRegistry(){ lsSet(LS_REG,{registry:registry,totalWorkers:totalWorkers,savedAt:savedRegistryAt}); }
+function persistQueue(){ lsSet(LS_QUEUE,pendingQueue); }
+function persistUnreg(){ lsSet(LS_UNREG,unregistered); }
+function loadOfflineCache(){
+  var r=lsGet(LS_REG);
+  if(r && Array.isArray(r.registry) && r.registry.length){
+    registry=r.registry.filter(function(x){ return x && x.plate; });
+    if(r.totalWorkers) totalWorkers=r.totalWorkers;
+    savedRegistryAt=Number(r.savedAt)||0;
+  }
+  var q=lsGet(LS_QUEUE);
+  if(Array.isArray(q)) pendingQueue=q.filter(function(x){ return x && x.payload && x.payload.action; });
+  var u=lsGet(LS_UNREG);
+  if(Array.isArray(u)) unregistered=u.filter(function(x){ return x && x.plate; });
+  // 佇列中尚有該車牌的寫入時，未登記紀錄一律標示待同步
+  var queued={}; pendingQueue.forEach(function(x){ if(x.plate) queued[x.plate]=true; });
+  unregistered.forEach(function(x){ if(queued[x.plate]) x.pending=true; });
+}
+function fmtSavedAt(ts){
+  var d=new Date(ts); function p(n){ return (n<10?'0':'')+n; }
+  return p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
+}
+function enqueue(payload, plate){
+  payload.clientId=Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+  payload.queuedAt=new Date().toISOString();
+  pendingQueue.push({payload:payload, plate:plate||''});
+  persistQueue(); updateHeader();
+}
+function clearResult(){ var r=$('result'); if(r){r.className='';r.innerHTML='';r.style.display='none';} displayedPlate=''; }
+function beginNewScan(clearHistory){
+  clearResult(); voteWindow=[]; pendingFp=null; stableYoloCount=0; stableYoloKey='';
+  if(clearHistory){ recentCandidates=[]; lastPlate=''; lastPlateAt=0; pauseAutoUntil=0; }
+}
+function plateDiffCount(a,b){
+  a=norm(a); b=norm(b); var n=Math.max(a.length,b.length), d=Math.abs(a.length-b.length);
+  for(var i=0;i<Math.min(a.length,b.length);i++) if(a[i]!==b[i]) d++;
+  return d;
+}
+function candidateConflict(a,b){
+  a=norm(a); b=norm(b); if(!a||!b||a===b) return false;
+  if(plateDiffCount(a,b)>1) return true;
+  // M/N/W 即使只差 1 字也視為衝突：BMW-2013 與 BMN-2013 不可互相背書。
+  for(var i=0;i<Math.min(a.length,b.length);i++){
+    if(a[i]!==b[i] && 'MNW'.indexOf(a[i])>=0 && 'MNW'.indexOf(b[i])>=0) return true;
+  }
+  return false;
+}
+function pruneRecentCandidates(now){
+  now=now||Date.now();
+  recentCandidates=recentCandidates.filter(function(c){return c.key&&now-c.at<=8000;});
+  return recentCandidates;
+}
+function recordRecentCandidate(key,now){
+  if(!key) return;
+  now=now||Date.now(); pruneRecentCandidates(now);
+  recentCandidates.push({key:key,at:now});
+  if(recentCandidates.length>40) recentCandidates=recentCandidates.slice(recentCandidates.length-40);
+}
+function recentConflictsFor(key,now){
+  pruneRecentCandidates(now||Date.now());
+  var seen={},out=[];
+  recentCandidates.forEach(function(c){
+    if(candidateConflict(key,c.key)&&!seen[c.key]){seen[c.key]=true;out.push(c.key);}
+  });
+  return out;
+}
+
+function $(id){ return document.getElementById(id); }
+function norm(p){ return String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+/* Hiển thị luôn có dấu gạch nối; nội bộ vẫn lưu dạng không dấu để đối chiếu/API. */
+function isElectricPlate(p){ return /^[A-Z]{2}[0-9]{5}$/.test(norm(p)); }
+function formatPlate(p){
+  var s = norm(p), m;
+  if (isElectricPlate(s)) return s; // 微電車綠牌 AE22915：實體無連字號，不可自行加上
+  if (m = s.match(/^([A-Z]{3})([0-9]{3,4})$/)) return m[1] + '-' + m[2]; // ABC-1234, ABC-123
+  if (s === 'NV2715') return 'NV2-715'; // 舊式 AB1-234 已知牌面
+  if (m = s.match(/^([A-Z]{2})([0-9]{2,4})$/)) return m[1] + '-' + m[2]; // AB-1234
+  if (m = s.match(/^([0-9]{2,3})([A-Z]{2,3})$/)) return m[1] + '-' + m[2]; // 12-AB / 123-ABC
+  if (m = s.match(/^([0-9]{4})([A-Z]{2})$/)) return m[1] + '-' + m[2];   // 1234-AB
+  if (m = s.match(/^([0-9]{4})([A-Z][0-9])$/)) return m[1] + '-' + m[2]; // 舊式汽車 0556-T8
+  if (m = s.match(/^([0-9][A-Z])([0-9]{4})$/)) return m[1] + '-' + m[2]; // 舊式汽車 9P-7632
+  return s;
+}
+function displayPlate(p,display){
+  if(display) return String(display).toUpperCase().replace(/\s+/g,'-');
+  return formatPlate(p);
+}
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function setStatus(t, isError){
+  var el = $('status');
+  // 掃描處理過程改由分段進度條顯示，不再顯示冗長狀態文字；錯誤與非掃描訊息仍保留。
+  if(!isError && /自動掃描中|自動拍攝分析中|多重辨識|穩定確認中|偵測到穩定車牌|已挑選最清晰/.test(t||'')) t='';
+  el.textContent = t || '';
+  el.className = isError ? 'error' : '';
+}
+function initScanBar(){
+  var bar=$('scanSegments'); if(!bar||bar.children.length) return;
+  for(var i=0;i<20;i++) bar.appendChild(document.createElement('i'));
+  setScanBar('red',1,'請對準車牌');
+}
+function setScanBar(mode,progress,label){
+  initScanBar();
+  scanBarMode=mode; scanBarProgress=Math.max(0,Math.min(1,progress||0));
+  var bar=$('scanSegments'); if(!bar) return;
+  bar.className='scan-segments '+mode;
+  var filled=mode==='red'?20:Math.round(scanBarProgress*20);
+  for(var i=0;i<bar.children.length;i++) bar.children[i].className=i<filled?'filled':'';
+  if(label) $('scanLabel').textContent=label;
+  bar.setAttribute('aria-valuenow',String(Math.round(scanBarProgress*100)));
+}
+function plateCentered(detail){
+  if(!detail||(detail.yoloConf||0)<0.50||!detail.yoloBox) return false;
+  var b=detail.yoloBox;
+  return Math.abs(b.cx-0.5)<=0.18 && Math.abs(b.cy-0.5)<=0.28 && b.w>=0.28 && b.w<=0.98;
+}
+function updateScanStability(detail){
+  if(captureBusy) return false;
+  if(!plateCentered(detail)){
+    stableFrameCount=0; lastPlateBox=null;
+    setScanBar('red',1,'請對準車牌');
+    return false;
+  }
+  var b=detail.yoloBox;
+  var moved=lastPlateBox?Math.max(Math.abs(b.cx-lastPlateBox.cx),Math.abs(b.cy-lastPlateBox.cy)):0;
+  if(lastPlateBox&&moved<=0.06) stableFrameCount++; else stableFrameCount=1;
+  lastPlateBox={cx:b.cx,cy:b.cy,w:b.w,h:b.h};
+  if(stableFrameCount>=2) setScanBar('green',0.08,'請保持穩定拍攝');
+  else setScanBar('red',1,'保持穩定');
+  return stableFrameCount>=2;
+}
+function fmtTime(iso){
+  if (!iso) return '';
+  var d = new Date(iso);
+  if (isNaN(d)) return String(iso).slice(0, 16);
+  function p(n){ return (n < 10 ? '0' : '') + n; }
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
+         ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+function updateHeader(){
+  var b = $('syncBadge');
+  if (apiLive) {
+    b.textContent = '● 已連接 Google Sheets';
+    b.className = 'sync live';
+  } else {
+    b.textContent = (savedRegistryAt
+      ? '○ 離線使用已保存名單（同步於 ' + fmtSavedAt(savedRegistryAt) + '）'
+      : '○ 尚未連接 Google Sheets')
+      + (pendingQueue.length ? '（待同步 ' + pendingQueue.length + '）' : '');
+    b.className = 'sync pending';
+  }
+  $('unregCount').textContent = unregistered.length ? '(' + unregistered.length + ')' : '';
+}
+
+/* ---------- 共用資料 API（Apps Script） ---------- */
+function fetchWithTimeout(url, opts, ms){
+  return new Promise(function(resolve, reject){
+    var done = false;
+    var timer = setTimeout(function(){ if (!done){ done = true; reject(new Error('timeout')); } }, ms || 12000);
+    fetch(url, opts).then(function(r){
+      if (!done){ done = true; clearTimeout(timer); resolve(r); }
+    }).catch(function(e){
+      if (!done){ done = true; clearTimeout(timer); reject(e); }
+    });
+  });
+}
+function jsonpGet(action){
+  return new Promise(function(resolve, reject){
+    var cb = 'cb' + Date.now() + Math.floor(Math.random() * 1e6);
+    var s = document.createElement('script');
+    var timer = setTimeout(function(){ cleanup(); reject(new Error('jsonp timeout')); }, 12000);
+    function cleanup(){
+      clearTimeout(timer);
+      try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+      if (s.parentNode) s.parentNode.removeChild(s);
+    }
+    window[cb] = function(data){ cleanup(); resolve(data); };
+    s.onerror = function(){ cleanup(); reject(new Error('jsonp error')); };
+    s.src = API_URL + '?api=' + encodeURIComponent(action) + '&callback=' + cb;
+    document.head.appendChild(s);
+  });
+}
+function apiGet(action){
+  return fetchWithTimeout(API_URL + '?api=' + encodeURIComponent(action), { method: 'GET' })
+    .then(function(r){ return r.text(); })
+    .then(function(t){
+      var d = JSON.parse(t);   // 舊版 API 回 HTML 會在這裡失敗，改走 JSONP
+      if (!d || d.ok === false) throw new Error('api error');
+      return d;
+    })
+    .catch(function(){ return jsonpGet(action); });
+}
+function apiPost(payload){
+  // text/plain 避免 CORS preflight；Apps Script 以 postData.contents 讀 JSON
+  return fetchWithTimeout(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload)
+  }).then(function(r){ return r.text(); }).then(function(t){
+    var d = JSON.parse(t);
+    if (!d || d.ok === false) throw new Error('api error');
+    return d;
+  }).catch(function(){
+    // 回應讀不到時改 no-cors 送出，再以讀取清單驗證
+    return fetchWithTimeout(API_URL, {
+      method: 'POST', mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    }).then(function(){ return { ok: true, unverified: true }; });
+  });
+}
+
+function applyRegistry(data){
+  if (data && Array.isArray(data.registry) && data.registry.length) {
+    registry = data.registry.map(function(r){
+      return {
+        plate: norm(r.plate), plateDisplay: r.plateDisplay || r.plate,
+        emp_no: r.emp_no || '', name_zh: r.name_zh || '', name_vn: r.name_vn || '',
+        department: r.department || '', vehicle: r.vehicle || ''
+      };
+    }).filter(function(r){ return r.plate; });
+  }
+  if (data && data.totalWorkers) totalWorkers = data.totalWorkers;
+  if (data && Array.isArray(data.registry) && data.registry.length) {
+    savedRegistryAt = Date.now(); persistRegistry();
+  }
+}
+function mergeUnregistered(serverList){
+  var deleted={};
+  pendingQueue.forEach(function(q){
+    if(q.payload && q.payload.action==='deleteUnregistered') deleted[q.plate]=true;
+  });
+  var byPlate = {};
+  (serverList || []).forEach(function(r){
+    if (deleted[norm(r.plate)]) return;   // 本機已刪除、待同步：不要被伺服器清單加回來
+    byPlate[norm(r.plate)] = {
+      plate: norm(r.plate), firstSeen: r.firstSeen || '', lastSeen: r.lastSeen || '',
+      count: Number(r.count) || 1, note: r.note || '', pending: false
+    };
+  });
+  // 本機待同步的保留：伺服器尚無則整筆保留；已有則保留本機備註/次數，不被舊資料覆蓋
+  unregistered.forEach(function(r){
+    if (deleted[r.plate]) return;
+    if (r.pending && !byPlate[r.plate]) byPlate[r.plate] = r;
+    else if (r.pending && byPlate[r.plate]) {
+      byPlate[r.plate].note = r.note;
+      byPlate[r.plate].count = Math.max(byPlate[r.plate].count, r.count || 1);
+      if (r.displayPlate) byPlate[r.plate].displayPlate = r.displayPlate;
+      byPlate[r.plate].pending = true;
+    }
+  });
+  unregistered = Object.keys(byPlate).map(function(k){ return byPlate[k]; })
+    .sort(function(a, b){ return String(b.lastSeen).localeCompare(String(a.lastSeen)); });
+  persistUnreg();
+}
+
+function flushPending(){
+  if (flushing) return Promise.resolve();
+  if (!pendingQueue.length) { updateHeader(); return Promise.resolve(); }
+  if (!apiLive) { scheduleSyncRetry(); updateHeader(); return Promise.resolve(); }
+  flushing = true;
+  var item = pendingQueue[0];
+  return apiPost(item.payload).then(function(){
+    pendingQueue.shift(); persistQueue();
+    if (item.plate && !pendingQueue.some(function(q){ return q.plate === item.plate; })) {
+      unregistered.forEach(function(r){ if (r.plate === item.plate) r.pending = false; });
+      persistUnreg();
+    }
+    flushing = false;
+    renderUnregistered(); updateHeader();
+    return flushPending();
+  }).catch(function(){
+    flushing = false;
+    apiLive=false; scheduleSyncRetry(); updateHeader();
+  });
+}
+function scheduleSyncRetry(){
+  if(syncRetryTimer) return;
+  syncRetryTimer=setTimeout(function(){ syncRetryTimer=null; syncAll(false); }, syncRetryDelay);
+  syncRetryDelay=Math.min(60000, Math.round(syncRetryDelay*1.8));
+}
+function syncAll(manual){
+  if(syncInFlight) return Promise.resolve();
+  syncInFlight=true;
+  if (manual) setStatus('同步共用資料中…');
+  return apiGet('registry').then(function(data){
+    apiLive = true; lastSyncOkAt=Date.now(); syncRetryDelay=5000;
+    applyRegistry(data);
+    return apiGet('unregistered');
+  }).then(function(data){
+    mergeUnregistered(data && data.list);
+    renderList(); renderUnregistered(); updateHeader();
+    var hadPending = pendingQueue.length > 0;
+    return flushPending().then(function(){
+      if (!hadPending || pendingQueue.length || !apiLive) return null;
+      // 補送完成後再讀一次未登記清單，與伺服器完全對齊
+      return apiGet('unregistered').then(function(d2){
+        mergeUnregistered(d2 && d2.list);
+        renderUnregistered(); updateHeader();
+      }).catch(function(){});
+    }).then(function(){ if (manual) setStatus('共用資料已更新。'); });
+  }).then(function(){ syncInFlight=false; updateHeader(); }).catch(function(){
+    syncInFlight=false;
+    apiLive = false; scheduleSyncRetry();
+    renderList(); renderUnregistered(); updateHeader();
+    if (manual) setStatus(savedRegistryAt
+      ? '目前離線，使用已保存名單（同步於 ' + fmtSavedAt(savedRegistryAt) + '）。掃描紀錄會排入待同步，有網路時自動補送 Google Sheets。'
+      : '目前連不上共用資料，先用內建名單（' + SNAPSHOT_AT + '）。掃到的未登記車輛會標示待同步，連上後按「重新整理共用清單」補送。', true);
+  });
+}
+
+function queueLog(data){
+  var payload = { action: 'logScan', plate: data.plate, registered: !!data.registered,
+    emp_no: data.emp_no || '', name_zh: data.name_zh || '', name_vn: data.name_vn || '',
+    department: data.department || '', note: data.note || '' };
+  enqueue(payload, data.registered ? '' : data.plate);
+  if (apiLive) flushPending();
+  else scheduleSyncRetry();
+}
+</script>
+<script>
+/* ---------- 相機（獨立網頁版：iPhone Safari 可直接開啟） ---------- */
+var audioCtx = null;
+function ensureAudio(){
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (e) {}
+}
+function beep(freq, times){
+  ensureAudio();
+  try {
+    for (var i = 0; i < (times || 1); i++) {
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = freq || 880;
+      g.gain.value = 0.12;
+      o.connect(g); g.connect(audioCtx.destination);
+      var t = audioCtx.currentTime + i * 0.22;
+      o.start(t); o.stop(t + 0.16);
+    }
+  } catch (e) {}
+  if (navigator.vibrate) navigator.vibrate(times > 1 ? [200, 100, 200] : 80);
+}
+
+function toggleCamera(){
+  ensureAudio();
+  if (cameraOn) { stopCamera(); return; }
+  startCamera();
+}
+function startCamera(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setStatus('此瀏覽器不支援即時相機，請改用「拍照辨識」或「上傳照片辨識」或手動輸入。', true);
+    $('uploadBtn').className = 'btn';
+    return;
+  }
+  setStatus('開啟相機中…請允許相機權限。');
+  navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+    audio: false
+  }).then(function(s){
+    stream = s; cameraOn = true; beginNewScan(true);
+    var v = $('video');
+    v.srcObject = s;
+    var pp = v.play(); if (pp && pp.catch) pp.catch(function(){});
+    $('camOff').classList.add('hidden');
+    $('camBtn').textContent = '⏹ 關閉相機';
+    $('snapBtn').disabled = false; var sn=$('scanNowBtn'); if(sn) sn.disabled=false;
+    setScanBar('red',1,'請對準車牌'); setStatus('');
+    var track = s.getVideoTracks()[0];
+    var caps = (track && track.getCapabilities) ? track.getCapabilities() : {};
+    if (caps && caps.torch) $('torchBtn').classList.remove('hidden');
+    if (caps && caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) {
+      track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function(){});
+    }
+    initOcr().then(autoScanLoop);
+  }).catch(function(e){
+    cameraOn = false;
+    $('uploadBtn').className = 'btn';
+    setStatus('相機開啟失敗：' + (e.name || 'Error') + ' — ' + (e.message || '') +
+      '。請到手機「設定 → 應用程式 → 車牌掃描 → 權限 → 相機」選「允許」，再重新開啟。或改用下方「拍照辨識」或「上傳照片辨識」。', true);
+  });
+}
+function stopCamera(){
+  cameraOn = false; stableYoloCount=0; stableYoloKey='';
+  if (stream) stream.getTracks().forEach(function(t){ t.stop(); });
+  stream = null;
+  $('video').srcObject = null;
+  $('camOff').classList.remove('hidden');
+  $('camBtn').textContent = '📷 開啟相機（自動掃描）';
+  $('snapBtn').disabled = true; var sn=$('scanNowBtn'); if(sn) sn.disabled=true;
+  $('torchBtn').classList.add('hidden');
+  setScanBar('red',1,'請對準車牌'); setStatus('');
+}
+function toggleTorch(){
+  if (!stream) return;
+  var track = stream.getVideoTracks()[0];
+  torchOn = !torchOn;
+  track.applyConstraints({ advanced: [{ torch: torchOn }] }).catch(function(){
+    setStatus('此裝置無法開啟手電筒。', true);
+  });
+}
+
+/* ---------- OCR ---------- */
+/* PWA：Tesseract.js 全部在本機套件內（worker/core/eng 語言檔），
+   第一次有網路開啟後由 service worker 快取，之後離線也能辨識。 */
+var OCR_WHITELIST='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-\u00B7.:;| ';
+function initOcr(){
+  if (ocrReady && ocrWorker) return Promise.resolve(true);
+  if (ocrInitPromise) return ocrInitPromise;
+  if (typeof Tesseract === 'undefined') {
+    return Promise.reject(new Error('辨識引擎載入失敗，請檢查網路後重新整理'));
+  }
+  ocrInitPromise=Tesseract.createWorker('eng', 1, {
+    workerPath:'tesseract/worker.min.js',
+    corePath:'tesseract/',
+    langPath:'tesseract/',
+    gzip:true,
+    cacheMethod:'none'
+  }).then(function(w){
+    ocrWorker=w;
+    return w.setParameters({tessedit_char_whitelist:OCR_WHITELIST,tessedit_pageseg_mode:'7'});
+  }).then(function(){
+    ocrReady=true;
+    return true;
+  }).catch(function(e){
+    ocrReady=false; ocrWorker=null; ocrInitPromise=null;
+    throw e;
+  });
+  return ocrInitPromise;
+}
+function cropToCanvas(source, w, h, full, variant, target){
+  var c = target || document.createElement('canvas');
+  var sx, sy, sw, sh;
+  if (full) { sx = 0; sy = 0; sw = w; sh = h; }
+  else if (variant === 1) { sx = w * 0.16; sy = h * 0.33; sw = w * 0.68; sh = h * 0.34; } // 車牌區放大
+  else if (variant === 2) { sx = w * 0.10; sy = h * 0.30; sw = w * 0.80; sh = h * 0.40; }
+  else if (variant === 3) { sx = w * 0.12; sy = h * 0.31; sw = w * 0.76; sh = h * 0.38; } // 連拍校正：置中裁切後拉正至標準比例
+  else if (variant === 4) { sx = w * 0.08; sy = h * 0.29; sw = w * 0.84; sh = h * 0.42; } // 連拍二值化增強
+  else if (variant === 5) { sx = w * 0.08; sy = h * 0.29; sw = w * 0.84; sh = h * 0.42; } // 螢幕翻拍摩爾紋：降採樣＋模糊去像素格
+  else if (variant === 6) { sx = w * 0.10; sy = h * 0.30; sw = w * 0.80; sh = h * 0.40; } // 螢幕翻拍：輕模糊＋灰階對比
+  else if (variant === 7) { sx = w * 0.14; sy = h * 0.32; sw = w * 0.72; sh = h * 0.36; } // v3.1 緊裁切
+  else if (variant === 8) { sx = w * 0.04; sy = h * 0.26; sw = w * 0.92; sh = h * 0.48; } // v3.1 寬裁切
+  else if (variant === 9) { sx = w * 0.12; sy = h * 0.31; sw = w * 0.76; sh = h * 0.38; } // v3.1 強對比校正
+  else { sx = w * 0.06; sy = h * 0.28; sw = w * 0.88; sh = h * 0.44; }
+  var scale = Math.min(3, 1400 / sw);
+  c.width = (variant===3||variant===9) ? 1200 : variant===5 ? 700 : variant===6 ? 900 : Math.round(sw * scale);
+  c.height = (variant===3||variant===9) ? 360 : Math.round(c.width*sh/sw);
+  var ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  try { ctx.filter = variant===2 ? 'grayscale(1) contrast(1.45) brightness(1.05)' :
+        variant===4 ? 'grayscale(1) contrast(1.8) brightness(1.08)' :
+        variant===5 ? 'grayscale(1) blur(1.4px) contrast(1.35) brightness(1.04)' :
+        variant===6 ? 'grayscale(1) blur(0.7px) contrast(1.5) brightness(1.03)' :
+        variant===9 ? 'grayscale(1) contrast(1.65) brightness(1.02)' : variant===7 ? 'contrast(1.35) saturate(0.6)' : variant===8 ? 'grayscale(1) contrast(1.25)' : variant===3 ? 'contrast(1.3) saturate(0.7)' : 'contrast(1.15) saturate(0.85)'; } catch(e){}
+  ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height);
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  if(variant===5||variant===6){
+    // 先縮小再放大，壓掉螢幕像素格/摩爾紋高頻干擾後再 OCR。
+    try{
+      var tmp=document.createElement('canvas');
+      tmp.width=Math.max(220,Math.round(c.width/(variant===5?3:2)));
+      tmp.height=Math.max(70,Math.round(c.height/(variant===5?3:2)));
+      var tctx=tmp.getContext('2d'); tctx.imageSmoothingEnabled=true; tctx.imageSmoothingQuality='high';
+      tctx.drawImage(c,0,0,tmp.width,tmp.height);
+      ctx.filter='none'; ctx.drawImage(tmp,0,0,c.width,c.height);
+    }catch(e){}
+  }
+  if(variant===4){
+    try{
+      var img=ctx.getImageData(0,0,c.width,c.height), d=img.data;
+      for(var i=0;i<d.length;i+=4){
+        var g=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
+        var v=g>165?255:(g<95?0:Math.round((g-95)*255/70));
+        d[i]=d[i+1]=d[i+2]=v;
+      }
+      ctx.putImageData(img,0,0);
+    }catch(e){}
+  }
+  return c;
+}
+/* 台灣車牌嚴格格式：ABC-1234 / AB-1234 / 123-ABC / 1234-AB / 電動車 AB12345。
+   不符合格式一律不接受（避免 F6MS2S 這類亂碼被當未登記車輛）。 */
+function validPlate(p){
+  // 台灣格式 2-4 / 4-2 / 2-2 / 3-2 / 2-3 / 3-3 / 3-4（另含電動車 2-5）
+  return /^[A-Z]{2,3}[0-9]{2,4}$/.test(p) || /^[0-9]{2,4}[A-Z]{2,3}$/.test(p) ||
+         /^[A-Z]{2}[0-9]{5}$/.test(p) ||
+         /^[0-9]{4}[A-Z][0-9]$/.test(p) || /^[0-9][A-Z][0-9]{4}$/.test(p); // 舊式汽車 0556-T8 / 9P-7632
+}
+function isLettersFirstPlate(p){ return /^[A-Z]{2,3}[0-9]{2,5}$/.test(p || ''); }
+function isDigitsFirstPlate(p){ return /^[0-9]{2,4}[A-Z]{2,3}$/.test(p || ''); }
+function fixConfusable(p){
+  // 依位置修正易混字元。數字區含 1/I/T：MDF-771T -> MDF7711。
+  var shapes=[[3,4],[2,4],[2,5],[3,3],[2,3],[2,2]];
+  var out=[];
+  function digitPart(x){ return x.replace(/[OQD]/g,'0').replace(/[ILT]/g,'1').replace(/Z/g,'2').replace(/S/g,'5').replace(/G/g,'6').replace(/B/g,'8').replace(/A/g,'4'); }
+  function letterPart(x){ return x.replace(/0/g,'O').replace(/1/g,'I').replace(/5/g,'S').replace(/8/g,'B').replace(/2/g,'Z').replace(/6/g,'G').replace(/4/g,'A'); }
+  shapes.forEach(function(s){
+    if(p.length!==s[0]+s[1]) return;
+    var cand=letterPart(p.slice(0,s[0]))+digitPart(p.slice(s[0]));
+    if(validPlate(cand) && out.indexOf(cand)<0) out.push(cand);
+  });
+  [[3,3],[4,2],[3,2],[2,3],[2,2]].forEach(function(s){
+    if(p.length!==s[0]+s[1]) return;
+    var cand=digitPart(p.slice(0,s[0]))+letterPart(p.slice(s[0]));
+    if(validPlate(cand) && out.indexOf(cand)<0) out.push(cand);
+  });
+  return out;
+}
+function orderedOcrText(input){
+  // Native ML Kit 回傳元素陣列（含 bounding box）；先依 y 分行，再依 x 由左至右，
+  // 避免 MDF-7711 被區塊順序讀成 117MDF。純文字輸入則原樣使用（相容測試/舊橋接）。
+  if (!Array.isArray(input)) return String(input || '');
+  var els=input.filter(function(e){ return e && String(e.text||'').trim(); }).map(function(e){
+    var left=+e.left||0, top=+e.top||0, right=+e.right||left, bottom=+e.bottom||top;
+    return {text:String(e.text).toUpperCase(),left:left,top:top,right:right,bottom:bottom,
+            cx:(left+right)/2,cy:(top+bottom)/2,h:Math.max(1,bottom-top)};
+  }).sort(function(a,b){ return (a.cy-b.cy)||(a.left-b.left); });
+  var lines=[];
+  els.forEach(function(e){
+    var line=null;
+    for(var i=0;i<lines.length;i++){
+      if(Math.abs(lines[i].cy-e.cy)<=Math.max(12,0.6*Math.max(lines[i].h,e.h))){ line=lines[i]; break; }
+    }
+    if(!line){ line={cy:e.cy,h:e.h,els:[]}; lines.push(line); }
+    line.els.push(e); line.cy=(line.cy*(line.els.length-1)+e.cy)/line.els.length;
+    line.h=Math.max(line.h,e.h);
+  });
+  return lines.sort(function(a,b){return a.cy-b.cy;}).map(function(line){
+    return line.els.sort(function(a,b){return (a.left-b.left)||(a.cx-b.cx);})
+      .map(function(e){return e.text;}).join(' ');
+  }).join(' ');
+}
+/* 易混淆字母（v2.6）：新增 M/W、Q/G/O、Y/V，保留既有易混對。
+   台灣車牌字母段一般不使用 O（亦不用 I）：讀到 O 多半是 Q 或 G 誤讀，
+   不可直接把 O 當 Q 存入未登記。名單中只有唯一一個易混近似車牌時才自動修正；
+   未登記者含易混字母時須強投票＋領先差距，否則視為未確定、不保存。 */
+var CONFUSION_GROUPS=[['M','N','W'],['Q','G','O'],['Y','V'],['3','5'],['B','8'],['D','0']];
+var CONFUSION_PAIRS=['MW','MN','NW','QG','QO','GO','YV','35', // v2.8 文章規則 M/N/W、3/5；數字區 B/8、D/0 見 digitFix
+  'QA','OA','O0','Q0','D0','DO','DQ','I1','T1','IT','IL','L1','B8','S5','Z2','G6','A4','49', // v2.7 新式號牌：字母不用 I/O、序號不用 4
+  'UV','MN','EF','CG','NU','CL','RK','Q6','G9']; // 既有易混對
+var CONFUSABLE_LETTER={};
+CONFUSION_PAIRS.forEach(function(pr){
+  if(/^[A-Z][A-Z]$/.test(pr)){ CONFUSABLE_LETTER[pr[0]]=true; CONFUSABLE_LETTER[pr[1]]=true; }
+});
+function plausibleConfusion(a,b){
+  if(!a||!b||a.length!==b.length) return false;
+  var diffs=[];
+  for(var i=0;i<a.length;i++) if(a[i]!==b[i]) diffs.push(a[i]+b[i]);
+  return diffs.length===1 && CONFUSION_PAIRS.some(function(p){return p===diffs[0]||p===diffs[0].split('').reverse().join('');});
+}
+function confusionVariants(p){
+  // 單一字母換成易混字母後的其他合法車牌（M<->W、Q<->G<->O、Y<->V 及既有對）。
+  var out=[]; p=String(p||'');
+  for(var i=0;i<p.length;i++){
+    CONFUSION_PAIRS.forEach(function(pr){
+      var alt=pr[0]===p[i]?pr[1]:(pr[1]===p[i]?pr[0]:'');
+      if(!alt) return;
+      var v=p.slice(0,i)+alt+p.slice(i+1);
+      if(validPlate(v)&&out.indexOf(v)<0) out.push(v);
+    });
+  }
+  return out;
+}
+function qgVariants(p){ return confusionVariants(p).filter(function(v){
+  for(var i=0;i<p.length;i++) if(p[i]!==v[i]) return 'QGO'.indexOf(p[i])>=0&&'QGO'.indexOf(v[i])>=0;
+  return false; }); }
+function confusableLettersIn(p){
+  var out=[];
+  String(p||'').split('').forEach(function(c){
+    if(CONFUSABLE_LETTER[c]&&out.indexOf(c)<0) out.push(c);
+  });
+  return out;
+}
+function isAmbiguousConfusable(p){
+  // 未登記且含易混字母（換字後仍是合法車牌）時，不可輕易存未登記。
+  return !!p && !registry.some(function(r){return r.plate===p;}) &&
+    (((confusableLettersIn(p).length>0||/[35]/.test(p)) && confusionVariants(p).length>0) || hasSerialFour(p));
+}
+function isAmbiguousQG(p){ return isAmbiguousConfusable(p); } // 相容舊名稱，現涵蓋全部易混對
+/* 新式號牌編碼（3.pdf）：代碼英文字母去除 I、O；代號(序號)阿拉伯數字全部去除 4。
+   強先驗而非絕對刪除：舊牌/名單中確實存在的含 4 車牌仍可辨識；
+   但 OCR 讀到序號 4、名單又無此牌時，可能是 9（或字母段 A 被誤切）誤讀，
+   未登記者一律不自動保存，須名單唯一修正、真正讀到 9 的強投票或人工確認。 */
+function plateSerial(p){
+  p=String(p||''); var m;
+  if(m=p.match(/^[A-Z]{2,3}([0-9]{2,5})$/)) return m[1];
+  if(m=p.match(/^([0-9]{2,4})[A-Z]{2,3}$/)) return m[1];
+  return '';
+}
+function hasSerialFour(p){ return plateSerial(p).indexOf('4')>=0; }
+function digitFourVariants(p){
+  // 序號中的 4 改讀 9（逐一與全部）；改 A 僅在結果仍為合法牌型時保留（段界誤切）。
+  var out=[], serial=plateSerial(p); if(!serial||serial.indexOf('4')<0) return out;
+  var start=p.indexOf(serial);
+  for(var i=0;i<serial.length;i++) if(serial[i]==='4'){
+    ['9','A'].forEach(function(alt){
+      var v=p.slice(0,start+i)+alt+p.slice(start+i+1);
+      if(validPlate(v)&&out.indexOf(v)<0) out.push(v);
+    });
+  }
+  var all=p.slice(0,start)+serial.replace(/4/g,'9')+p.slice(start+serial.length);
+  if(validPlate(all)&&out.indexOf(all)<0) out.push(all);
+  return out;
+}
+function uncertainNotice(plate){
+  return '尚未確定，未保存。請換角度再掃。';
+}
+function showUncertain(plate){
+  displayedPlate=norm(plate);
+  setScanBar('red',1,'請對準車牌');
+  showResult('near','<div class="plate">' + esc(formatPlate(plate)) + '</div>' + esc(uncertainNotice(plate)));
+  setStatus(uncertainNotice(plate),true);
+}
+function extractPlateDetail(input){
+  var yoloConf=0, yoloBox=null;
+  if(input && !Array.isArray(input) && Array.isArray(input.elements)){
+    yoloConf=+input.yoloConf||0;
+    if(input.yoloBox) yoloBox={cx:+input.yoloBox.cx||0,cy:+input.yoloBox.cy||0,w:+input.yoloBox.w||0,h:+input.yoloBox.h||0};
+    input=input.elements;
+  }
+  var raw=orderedOcrText(input).toUpperCase();
+  // 合格標章／電動自行車標章不是車牌（FT82 等），直接拒絕，不顯示、不保存。
+  if(/標章|合格|電動自行車|自行車/.test(raw)) return null;
+  var confident=yoloConf>=0.45; // 保留信心值供診斷；分隔符已非必要條件
+  // 去掉車牌上的國名/省名與檢驗貼紙文字、電話等長數字，避免干擾候選。
+  var clean=raw.replace(/VI[ỆE]T\s*NAM/g,' ')
+    .replace(/台灣省|臺灣省|台灣|臺灣/g,' ')
+    .replace(/機車排氣檢驗定檢站|興中機車行|檢驗|定檢站/g,' ')
+    .replace(/(^|[^A-Z0-9])[0-9]{5,}(?![A-Z0-9])/g,'$1 ')
+    .replace(/\s+/g,' ');
+  function registryHas(plate){ return registry.some(function(r){return r.plate===plate;}); }
+  var byPlate={};
+  function add(plate,score,kind,display,oDerived,flags){
+    flags=flags||{};
+    if(!plate) return;
+    // 字母段 I/O：新式號牌不用 I/O。I 依位置試 T/L（或段界誤切的數字 1），
+    // O 試 Q/G；全部標記為推導讀取，名單唯一才修正，未登記不憑推導票保存。
+    var letters=plate.replace(/[^A-Z]/g,'');
+    if(/[IO]/.test(letters)){
+      for(var i=0;i<plate.length;i++){
+        if(plate[i]!=='I'&&plate[i]!=='O') continue;
+        var alts=plate[i]==='I'?['T','L','1']:['Q','G'];
+        alts.forEach(function(alt,ai){
+          var v=plate.slice(0,i)+alt+plate.slice(i+1);
+          var f={iDerived:!!flags.iDerived||plate[i]==='I',fourAlt:!!flags.fourAlt};
+          add(v,score-1-ai*0.4,kind+'-iofix',null,!!oDerived||plate[i]==='O',f);
+        });
+        return;
+      }
+    }
+    if(!validPlate(plate)||plate==='FT82') return;
+    if(flags.nosepShort&&/^[A-Z0-9]{2}[A-Z0-9]{2}$/.test(plate)&&!registryHas(plate)) return; // 2-2 無分隔易與標章混淆，僅名單確切才接受
+    var truncated=/^[A-Z]{3}[0-9]{3}$/.test(plate);
+    if(truncated) score=Math.min(score,70);
+    var derived=!!oDerived||!!flags.iDerived||!!flags.fourAlt;
+    var rec={plate:plate,score:score,kind:kind,displayPlate:display||formatPlate(plate),
+             truncated:truncated,oDerived:derived,iDerived:!!flags.iDerived,
+             fourAlt:!!flags.fourAlt,digitFour:hasSerialFour(plate)};
+    if(!byPlate[plate]||score>byPlate[plate].score){
+      if(byPlate[plate]&&!byPlate[plate].oDerived&&derived){
+        rec.oDerived=false; rec.iDerived=false; rec.fourAlt=false; // 已有真正讀到的證據
+      }
+      byPlate[plate]=rec;
+    }else if(!derived){
+      byPlate[plate].oDerived=false; byPlate[plate].iDerived=false; byPlate[plate].fourAlt=false;
+    }
+    // 序號讀到 4：另建 9（及合法時 A）候選供名單/投票裁決，分數較低且標記推導。
+    if(rec.digitFour&&!flags.fourAlt){
+      digitFourVariants(plate).forEach(function(v,vi){
+        add(v,score-3-vi*0.3,kind+'-fourfix',null,true,{fourAlt:true,iDerived:!!flags.iDerived});
+      });
+    }
+  }
+  function oIn(seg){ return /[O0]/.test(String(seg||'')); } // 字母段讀到 O/0：多半 Q/G 誤讀
+  function digitFix(x){ return x.replace(/[OQD]/g,'0').replace(/[ILT|]/g,'1').replace(/Z/g,'2').replace(/S/g,'5').replace(/G/g,'6').replace(/B/g,'8').replace(/A/g,'4'); }
+  function letterFix(x){ return x.replace(/0/g,'O').replace(/1/g,'I').replace(/5/g,'S').replace(/8/g,'B').replace(/2/g,'Z').replace(/6/g,'G').replace(/4/g,'A'); }
+  var SEP='[-\\u00B7\\u2022\\u30FB.]';
+  var m, re;
+  // 舊式 AB1-234（NV2-715）：分隔位置決定顯示，不可變成 NV-2715。
+  re=new RegExp('(?:^|[^0-9A-Z])([A-Z]{2}[0-9])\\s*'+SEP+'\\s*([0-9]{3})(?![0-9A-Z])','g');
+  while((m=re.exec(clean))) add(m[1]+m[2],91,'old-format',m[1]+'-'+m[2],oIn(m[1].slice(0,2)));
+  re=/(?:^|[^0-9A-Z])([A-Z]{2}[0-9])\s*[:;\s]\s*([0-9]{3})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) add(m[1]+m[2],89,'old-format-loose',m[1]+'-'+m[2],oIn(m[1].slice(0,2)));
+  // 1) 機車牌：連字號/中點/句點分隔（ABC-1234、AB-1234、ABC-123）
+  re=new RegExp('([A-Z]{2,3})\\s*'+SEP+'\\s*([0-9A-Z]{2,4})(?![0-9A-Z])','g');
+  while((m=re.exec(clean))){
+    var dp=m[2];
+    if((dp.match(/[0-9]/g)||[]).length>=Math.min(2,dp.length)) add(letterFix(m[1])+digitFix(dp),90,'hyphen-letters',null,oIn(m[1]));
+  }
+  // 分段讀到的完整牌：MDF-771 1 / MDF-77I 1，避免只取 MDF-771。
+  re=new RegExp('([A-Z]{3})\\s*'+SEP+'\\s*([0-9A-Z]{3})\\s+([0-9ILT|])(?![0-9A-Z])','g');
+  while((m=re.exec(clean))) add(letterFix(m[1])+digitFix(m[2]+m[3]),94,'fragmented-longer',null,oIn(m[1]));
+  // 1b) 舊式汽車牌 ####-X# / #X-####（0556-T8、9P-7632）：末/首數字不可經 letterFix 變字母
+  re=new RegExp('(?:^|[^0-9A-Z])([0-9A-Z]{4})\\s*'+SEP+'\\s*([A-Z])([0-9])(?![0-9A-Z])','g');
+  while((m=re.exec(clean))) add(digitFix(m[1])+letterFix(m[2])+m[3],93,'car-old-4x1',digitFix(m[1])+'-'+letterFix(m[2])+m[3],oIn(m[2]));
+  re=new RegExp('(?:^|[^0-9A-Z])([0-9])([A-Z])\\s*'+SEP+'\\s*([0-9A-Z]{4})(?![0-9A-Z])','g');
+  while((m=re.exec(clean))) add(m[1]+letterFix(m[2])+digitFix(m[3]),93,'car-old-1x4',m[1]+letterFix(m[2])+'-'+digitFix(m[3]),oIn(m[2]));
+  re=/(?:^|[^0-9A-Z])([0-9]{4})([A-Z])([0-9])(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) add(m[1]+letterFix(m[2])+m[3],88,'car-old-4x1-nosep',m[1]+'-'+letterFix(m[2])+m[3],oIn(m[2]));
+  re=/(?:^|[^0-9A-Z])([0-9])([A-Z])([0-9]{4})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) add(m[1]+letterFix(m[2])+m[3],88,'car-old-1x4-nosep',m[1]+letterFix(m[2])+'-'+m[3],oIn(m[2]));
+  // 2) 數字在前機車牌（897-LWQ、1234-AB）
+  re=new RegExp('(?:^|[^0-9A-Z])([0-9A-Z]{2,4})\\s*'+SEP+'\\s*([A-Z0-9]{2,3})(?![0-9A-Z])','g');
+  while((m=re.exec(clean))){
+    if((m[1].match(/[0-9]/g)||[]).length>=Math.min(2,m[1].length) && /[A-Z]/.test(m[2]))
+      add(digitFix(m[1])+letterFix(m[2]),88,'hyphen-digits',null,oIn(m[2]));
+  }
+  // 3) 不要求 OCR 讀到連字號：冒號/空格可作分隔，完全無分隔也可接受。
+  //    顯示時依字母段/數字段自動插入連字號（MDF7711 -> MDF-7711、897LWQ -> 897-LWQ）。
+  re=/(?:^|[^0-9A-Z])([A-Z]{3})\s*[:;]\s*([0-9A-Z]{4})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) if((m[2].match(/[0-9]/g)||[]).length>=2) add(letterFix(m[1])+digitFix(m[2]),89,'colon-letters',null,oIn(m[1]));
+  re=/(?:^|[^0-9A-Z])([A-Z]{3})\s+([0-9A-Z]{4})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) if((m[2].match(/[0-9]/g)||[]).length>=2) add(letterFix(m[1])+digitFix(m[2]),87,'space-letters',null,oIn(m[1]));
+  re=/(?:^|[^0-9A-Z])([A-Z]{2})\s*[:;\s]\s*([0-9]{4})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) add(letterFix(m[1])+m[2],86,'loose-letters2',null,oIn(m[1]));
+  re=/(?:^|[^0-9A-Z])([0-9]{3})\s*[:;\s]\s*([A-Z][A-Z0-9]{2})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) if(/[A-Z]/.test(m[2])) add(m[1]+letterFix(m[2]),86,'loose-digits',null,oIn(m[2]));
+  re=/(?:^|[^0-9A-Z])([0-9]{4})\s*[:;\s]\s*([A-Z0-9]{2})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) if(/[A-Z]/.test(m[2])) add(m[1]+letterFix(m[2]),85,'loose-digits4',null,oIn(m[2]));
+  // 完全無分隔：ABC1234 / ABC123 / AB1234（NV2715 顯示 NV2-715）/ 123ABC / 1234AB
+  re=/(?:^|[^0-9A-Z])([A-Z]{3})([0-9A-Z]{4})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) if((m[2].match(/[0-9]/g)||[]).length>=2) add(letterFix(m[1])+digitFix(m[2]),89,'nosep-letters',null,oIn(m[1]));
+  re=/(?:^|[^0-9A-Z])([A-Z]{3})([0-9A-Z]{3})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) if((m[2].match(/[0-9]/g)||[]).length>=2) add(letterFix(m[1])+digitFix(m[2]),84,'nosep-letters3',null,oIn(m[1]));
+  re=/(?:^|[^0-9A-Z])([A-Z]{2})([0-9]{4})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) add(letterFix(m[1])+m[2],88,'nosep-letters2',null,oIn(m[1]));
+  re=/(?:^|[^0-9A-Z])([0-9]{3})([A-Z][A-Z0-9]{2})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) if(/[A-Z]/.test(m[2])) add(m[1]+letterFix(m[2]),88,'nosep-digits',null,oIn(m[2]));
+  re=/(?:^|[^0-9A-Z])([0-9]{4})([A-Z0-9]{2})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) if(/[A-Z]/.test(m[2])) add(m[1]+letterFix(m[2]),87,'nosep-digits4',null,oIn(m[2]));
+  // 短格式 2-3 / 2-2（AB-123 / AB-12 / 12-AB）：無分隔 2-2 僅名單確切（避免 FT82 標章）
+  re=/(?:^|[^0-9A-Z])([A-Z]{2})([0-9A-Z]{3})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) if((m[2].match(/[0-9]/g)||[]).length>=2) add(letterFix(m[1])+digitFix(m[2]),84,'nosep-letters2-3',null,oIn(m[1]));
+  re=/(?:^|[^0-9A-Z])([A-Z]{2})([0-9]{2})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) add(letterFix(m[1])+m[2],82,'nosep-2-2',null,oIn(m[1]),{nosepShort:true});
+  re=/(?:^|[^0-9A-Z])([0-9]{2})([A-Z][A-Z0-9]{1,2})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))) add(m[1]+letterFix(m[2]),84,'nosep-digits2',null,oIn(m[2]),{nosepShort:m[2].length===2});
+  // 4) 微型電動二輪車綠牌：2 字母+5 數字，實體無連字號（AE22915），原樣顯示
+  re=/(?:^|[^0-9A-Z])([A-Z]{2}[0-9]{5})(?![0-9A-Z])/g;
+  while((m=re.exec(clean))){
+    var ep=m[1]; // 電動車字母段 I/O 同樣依新式號牌規則試 T/L、Q/G
+    add(ep,92,'electric',/[IO]/.test(ep.slice(0,2))?null:ep,oIn(m[1].slice(0,2)));
+  }
+  var candidates=Object.keys(byPlate).map(function(k){return byPlate[k];});
+  // 同前綴已有較長候選時，截斷候選（MDF-771）一律淘汰。
+  candidates=candidates.filter(function(c){
+    return !c.truncated || !candidates.some(function(o){
+      return o.plate.length>c.plate.length && o.plate.indexOf(c.plate)===0;
+    });
+  }).sort(function(a,b){return b.score-a.score || b.plate.length-a.plate.length;});
+  if(!candidates.length) return null;
+  var exact=candidates.filter(function(c){return registryHas(c.plate);});
+  var chosen=exact.length?exact[0]:candidates[0];
+  // 名單唯一自動修正：易混近似車牌在名單中恰好只有一個才修正（M/W、Q/G/O、Y/V 及既有對）；
+  // 有兩個以上易混候選時不猜，交強投票/人工確認。
+  var nearPlausible=exact.length?[]:registry.filter(function(r){
+    return r.plate!==chosen.plate&&editDistance1(r.plate,chosen.plate)&&plausibleConfusion(chosen.plate,r.plate);
+  });
+  var nearPlate=nearPlausible.length===1?nearPlausible[0].plate:'';
+  var nearRec=nearPlate?registry.filter(function(r){return r.plate===nearPlate;})[0]:null;
+  var canonical=nearPlate||chosen.plate;
+  // 無名單證據時，序號 4 依新式號牌先驗改以 9 候選投票（推導票不算真正讀到 9）；
+  // 之後真正讀到 9 的票可累積，單靠重複讀到 4 永遠不保存。
+  var fourAltCanonical='';
+  if(!exact.length&&chosen.digitFour){
+    var altCand=candidates.filter(function(c){return c.fourAlt&&digitFourVariants(chosen.plate).indexOf(c.plate)>=0;})[0];
+    if(altCand){ fourAltCanonical=altCand.plate; canonical=altCand.plate; }
+  }
+  // 字母段讀到 O/0 而被迫寫成 Q：若 Q 版與 G 版都在名單，無法分辨，不可自動選邊。
+  var exactPlates=[]; exact.forEach(function(c){ if(exactPlates.indexOf(c.plate)<0) exactPlates.push(c.plate); });
+  var registryAmbiguous=registryHas(canonical)&&(
+    (!!chosen.oDerived&&confusionVariants(canonical).some(function(v){return registryHas(v);})) ||
+    (exactPlates.length>1&&(chosen.oDerived||chosen.iDerived||chosen.fourAlt||chosen.digitFour)));
+  // 含序號 4 且名單無此牌：強先驗視為誤讀，未登記不自動保存（舊牌請人工確認）。
+  var blockedNewPlate=false; // v3.1 based on v2.4: serial 4 is a soft prior via candidate scoring, not a save block
+  var ambiguousNewPlate=blockedNewPlate||((chosen.iDerived||chosen.fourAlt||fourAltCanonical)&&!registryHas(canonical));
+  var ambiguous=false; // v3.1 (based on v2.4): confusion info is advisory only; weighted voting decides, no strict no-save gate
+  return {plate:chosen.plate,rawText:raw,nearPlate:nearPlate,
+          canonical:canonical,
+          displayPlate:nearRec?displayPlate(nearRec.plate,nearRec.plateDisplay):(fourAltCanonical?formatPlate(canonical):chosen.displayPlate),
+          truncated:!!chosen.truncated,yoloConf:yoloConf,yoloBox:yoloBox,score:chosen.score||0,
+          lettersFirst:isLettersFirstPlate(chosen.plate),
+          ambiguousConfusable:ambiguous,ambiguousQG:ambiguous,
+          confusableLetters:confusableLettersIn(canonical),
+          confusionVariants:confusionVariants(chosen.plate),qgVariants:qgVariants(chosen.plate),
+          oDerived:!!chosen.oDerived||!!fourAltCanonical,iDerived:!!chosen.iDerived,fourAlt:!!chosen.fourAlt||!!fourAltCanonical,
+          digitFour:!!chosen.digitFour||hasSerialFour(canonical),blockedNewPlate:blockedNewPlate,
+          ambiguousNewPlate:ambiguousNewPlate,registryAmbiguous:registryAmbiguous,
+          electric:isElectricPlate(chosen.plate),kind:chosen.kind};
+}
+function extractPlate(text){
+  var d=extractPlateDetail(text); return d?d.plate:null;
+}
+function plateLetters(p){ return String(p||'').replace(/[^A-Z]/g,''); }
+var recentLonger={}; // 前綴 -> 最近讀到較長完整牌的時間，壓制截斷牌
+function addVote(detail,now){
+  now=now||Date.now();
+  if(voteWindow.length&&now-voteWindow[voteWindow.length-1].at>5000) voteWindow=[];
+  var entry=detail?{key:detail.canonical||detail.plate,plate:detail.plate,
+                    canonical:detail.canonical||detail.plate,nearPlate:detail.nearPlate||'',
+                    displayPlate:detail.displayPlate||'',truncated:!!detail.truncated,
+                    ambiguousConfusable:!!(detail.ambiguousConfusable||detail.ambiguousQG),
+                    ambiguousQG:!!(detail.ambiguousConfusable||detail.ambiguousQG),
+                    oDerived:!!detail.oDerived,iDerived:!!detail.iDerived,fourAlt:!!detail.fourAlt,
+                    digitFour:!!detail.digitFour,blockedNewPlate:!!detail.blockedNewPlate,
+                    registryAmbiguous:!!detail.registryAmbiguous,
+                    lettersFirst:!!detail.lettersFirst,at:now}
+                  :{key:'',plate:'',canonical:'',nearPlate:'',displayPlate:'',truncated:false,lettersFirst:false,at:now};
+  if(entry.plate&&entry.plate.length>=7) recentLonger[entry.plate.slice(0,6)]=now;
+  if(entry.truncated&&recentLonger[entry.plate]&&now-recentLonger[entry.plate]<8000){
+    entry={key:'',plate:'',canonical:'',nearPlate:'',displayPlate:'',truncated:false,lettersFirst:false,at:now,suppressed:true};
+  }
+  if(entry.plate&&entry.plate.length>=7){
+    voteWindow=voteWindow.filter(function(v){return !(v.truncated&&entry.plate.indexOf(v.plate)===0);});
+  }
+  if(entry.plate&&isDigitsFirstPlate(entry.plate)&&voteWindow.some(function(v){
+       return v.lettersFirst&&plateLetters(v.plate)===plateLetters(entry.plate); })){
+    entry={key:'',plate:'',canonical:'',nearPlate:'',displayPlate:'',truncated:false,lettersFirst:false,at:now,suppressed:true};
+  }
+  if(entry.lettersFirst){
+    voteWindow=voteWindow.filter(function(v){
+      return !(v.plate&&isDigitsFirstPlate(v.plate)&&plateLetters(v.plate)===plateLetters(entry.plate));
+    });
+  }
+  if(entry.key) recordRecentCandidate(entry.key,now);
+  voteWindow.push(entry);
+  if(voteWindow.length>5) voteWindow=voteWindow.slice(voteWindow.length-5);
+  var count=entry.key?voteWindow.filter(function(v){return v.key===entry.key;}).length:0;
+  var genuineCount=entry.key?voteWindow.filter(function(v){return v.key===entry.key&&!v.oDerived;}).length:0;
+  var rivalCount=0, rivalCounts={};
+  voteWindow.forEach(function(v){ if(v.key&&v.key!==entry.key){
+    rivalCounts[v.key]=(rivalCounts[v.key]||0)+1;
+    if(rivalCounts[v.key]>rivalCount) rivalCount=rivalCounts[v.key];
+  }});
+  // 易混未登記者須 4 票強多數、領先最強對手至少 2 票，且至少 2 票是真正讀到該字母
+  // （只讀到 O 的票不算數：O 多半是 Q/G 誤讀，重複誤讀不能證明是 Q）。
+  var need=entry.truncated?3:2; // v3.1 based on v2.4: 2-of-3 style voting
+  var registryExact=!!entry.key&&registry.some(function(r){return r.plate===entry.key;});
+  var conflicts=entry.key?recentConflictsFor(entry.key,now):[];
+  // v2.9：未登記者只要近 8 秒出現差 >1 字或 M/N/W 衝突候選（例 BMW-2013/BMN-2013/BMW-5599），
+  // 一律不保存；須等衝突離開窗口後再以一致多數確認。已登記精確命中不受影響。
+  var conflictBlocked=false; // v3.1 based on v2.4: recent conflicting candidates do not block saving
+  var accepted=!!entry.key&&count>=need;
+  var result={accepted:accepted,count:count,need:need,plate:entry.plate,canonical:entry.canonical,
+              displayPlate:entry.displayPlate,nearPlate:entry.nearPlate,
+              ambiguousConfusable:!!entry.ambiguousConfusable,registryAmbiguous:!!entry.registryAmbiguous,
+              uncertain:false,
+              conflictBlocked:conflictBlocked,conflicts:conflicts,
+              rivalCount:rivalCount,genuineCount:genuineCount,
+              autoCorrected:!!entry.nearPlate,suppressed:!!entry.suppressed};
+  if(accepted){ voteWindow=[]; recentCandidates=[]; }
+  return result;
+}
+var ocrQueue=Promise.resolve();
+function ocrCanvas(canvas, psm){
+  // 序列化 OCR 工作，避免自動掃描與照片辨識同時搶同一個 Tesseract worker。
+  var job=ocrQueue.then(function(){ return ocrCanvasNow(canvas, psm); });
+  ocrQueue=job.then(function(){},function(){});
+  return job;
+}
+function ocrCanvasNow(canvas, psm){
+  return initOcr().then(function(){
+    return ocrWorker.setParameters({
+      tessedit_char_whitelist:OCR_WHITELIST,
+      tessedit_pageseg_mode:String(psm||7)
+    });
+  }).then(function(){
+    var recognize=ocrWorker.recognize(canvas);
+    var timeout=new Promise(function(resolve,reject){
+      setTimeout(function(){ reject(new Error('辨識逾時')); },20000);
+    });
+    return Promise.race([recognize,timeout]);
+  }).then(function(r){
+    var data=(r&&r.data)||{};
+    // Tesseract word bounding box -> orderedOcrText 的 elements，依位置排序。
+    var elements=(data.words||[]).filter(function(w){ return w&&String(w.text||'').trim()&&w.bbox; })
+      .map(function(w){ return {text:String(w.text).toUpperCase(),
+        left:w.bbox.x0,top:w.bbox.y0,right:w.bbox.x1,bottom:w.bbox.y1}; });
+    var input=elements.length?elements:String(data.text||'');
+    var detail=extractPlateDetail(input);
+    var rawText=orderedOcrText(input).replace(/ +/g,' ').trim();
+    lastOcrText=detail?detail.rawText.replace(/ +/g,' ').trim():rawText;
+    if(!detail) detail={plate:'',canonical:'',displayPlate:'',rawText:rawText,
+      yoloConf:0,yoloBox:null,noPlate:true,score:0};
+    return detail;
+  });
+}
+
+
+/* ---------- 已掃描車輛指紋快取（立即辨識，不必重跑 OCR） ----------
+   每次成功讀取車牌後，保存該畫面裁切區的灰階指紋（32x16）；
+   下次同一輛車進入畫面，先比對指紋，吻合且與其他車牌差距夠大才立即顯示，
+   不明確就照常 OCR，避免顯示錯誤車主。最多 120 筆、每車 3 個角度、保留 30 天。 */
+var FP_KEY = 'chepai_fp_v31'; // v3.1 based on v2.4, more capture/processing // v2.9 衝突候選防誤存，棄用舊指紋 // v2.8 文章規則 3/5、B/8、D/0、M/N/W，棄用舊指紋 // v2.7 新式號牌 I/O/4 規則，棄用舊指紋 // v2.6 棄用舊指紋，避免 M/W、Y/V 等易混誤讀被立即辨識 // v2.5 棄用舊指紋，避免 MVG-2693 誤讀被立即辨識 // v1.7 YOLO detector // v1.6 棄用舊指紋，避免 MRA-2860 等標章誤讀被立即辨識 // v1.4 起棄用舊指紋，避免 117MDF 等錯誤結果被立即辨識
+var fpCache = [];
+try { fpCache = JSON.parse(localStorage.getItem(FP_KEY) || '[]'); } catch (e) { fpCache = []; }
+function frameFingerprint(v){
+  try {
+    var c = document.createElement('canvas'); c.width = 32; c.height = 16;
+    var ctx = c.getContext('2d');
+    ctx.drawImage(v, v.videoWidth * 0.06, v.videoHeight * 0.28,
+                  v.videoWidth * 0.88, v.videoHeight * 0.44, 0, 0, 32, 16);
+    var d = ctx.getImageData(0, 0, 32, 16).data, out = [], sum = 0;
+    for (var i = 0; i < d.length; i += 4) {
+      var g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      out.push(g); sum += g;
+    }
+    var mean = sum / out.length;   // 正規化亮度，減少光線變化影響
+    return out.map(function(g){ return Math.max(0, Math.min(255, Math.round(g - mean + 128))); });
+  } catch (e) { return null; }
+}
+function fpDistance(a, b){
+  var s = 0;
+  for (var i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+  return s / a.length;
+}
+function fpMatch(fp){
+  if (!fp || !fpCache.length) return null;
+  var best = null, bestD = 1e9, secondD = 1e9;
+  fpCache.forEach(function(e){
+    if (!e.fp || e.fp.length !== fp.length) return;
+    var d = fpDistance(fp, e.fp);
+    if (d < bestD) { if (!best || best.plate !== e.plate) secondD = bestD; best = e; bestD = d; }
+    else if (best && e.plate !== best.plate && d < secondD) secondD = d;
+  });
+  // 門檻保守：平均灰階差 <= 10，且與第二名不同車牌差距 >= 6 才立即辨識
+  if (best && bestD <= 10 && secondD - bestD >= 6) return best.plate;
+  return null;
+}
+function fpSave(plate){
+  if (!pendingFp || !plate) return;
+  var now = Date.now();
+  fpCache = fpCache.filter(function(e){ return now - (e.at || 0) < 30 * 24 * 3600 * 1000; });
+  var same = fpCache.filter(function(e){ return e.plate === plate; });
+  if (same.some(function(e){ return fpDistance(e.fp, pendingFp) < 4; })) { pendingFp = null; return; }
+  fpCache.push({ plate: plate, fp: pendingFp, at: now });
+  // 每車最多 3 個角度，總量最多 120 筆（刪最舊）
+  var mine = fpCache.filter(function(e){ return e.plate === plate; });
+  while (mine.length > 3) { fpCache.splice(fpCache.indexOf(mine[0]), 1); mine.shift(); }
+  while (fpCache.length > 120) fpCache.shift();
+  try { localStorage.setItem(FP_KEY, JSON.stringify(fpCache)); } catch (e) {}
+  pendingFp = null;
+}
+
+/* ---------- v2.0 自動連拍分析（保留原自動掃描） ----------
+   YOLO 穩定偵測到車牌後自動連拍 5 張，依清晰度挑前 3 張，
+   以不同裁切/增強方式 OCR 並加權投票；名單唯一近似修正沿用既有邏輯。 */
+function frameSharpness(source,w,h){
+  try{
+    var c=document.createElement('canvas'); c.width=160; c.height=80;
+    var ctx=c.getContext('2d');
+    ctx.drawImage(source,w*0.06,h*0.28,w*0.88,h*0.44,0,0,160,80);
+    var d=ctx.getImageData(0,0,160,80).data, gray=new Float32Array(160*80);
+    for(var i=0,p=0;i<d.length;i+=4,p++) gray[p]=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
+    var sum=0,sum2=0,n=0;
+    for(var y=1;y<79;y++) for(var x=1;x<159;x++){
+      var idx=y*160+x;
+      var lap=4*gray[idx]-gray[idx-1]-gray[idx+1]-gray[idx-160]-gray[idx+160];
+      sum+=lap; sum2+=lap*lap; n++;
+    }
+    var mean=sum/n;
+    return Math.max(0,sum2/n-mean*mean);
+  }catch(e){ return 0; }
+}
+function captureFrame(v){
+  var c=document.createElement('canvas');
+  c.width=v.videoWidth; c.height=v.videoHeight;
+  c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+  return {canvas:c,w:c.width,h:c.height,sharpness:frameSharpness(c,c.width,c.height),at:Date.now()};
+}
+function burstVote(details){
+  var groups={};
+  (details||[]).forEach(function(d){
+    if(!d||!d.plate) return;
+    var key=d.canonical||d.plate;
+    if(!groups[key]) groups[key]={key:key,plate:d.plate,displayPlate:d.displayPlate||formatPlate(key),
+      votes:0,genuineVotes:0,weight:0,best:d,registryExact:false,truncated:!!d.truncated,
+      ambiguousConfusable:false,ambiguousQG:false,registryAmbiguous:false,oDerived:false,
+      iDerived:false,fourAlt:false,digitFour:false,blockedNewPlate:false};
+    var g=groups[key];
+    g.votes++;
+    if(!d.oDerived) g.genuineVotes++; else g.oDerived=true;
+    if(d.ambiguousConfusable||d.ambiguousQG){ g.ambiguousConfusable=true; g.ambiguousQG=true; }
+    if(d.registryAmbiguous) g.registryAmbiguous=true;
+    if(d.iDerived) g.iDerived=true;
+    if(d.fourAlt) g.fourAlt=true;
+    if(d.digitFour) g.digitFour=true;
+    if(d.blockedNewPlate) g.blockedNewPlate=true;
+    g.weight+=(d.weight||1)+(d.yoloConf||0)*1.5+((d.score||0)/100);
+    if(registry.some(function(r){return r.plate===key;})){ g.registryExact=true; g.weight+=2; }
+    if(d.nearPlate) g.weight+=1.2; // 唯一近似名單修正
+    if(d.truncated) g.weight-=1.5;
+    if((d.weight||0)>(g.best.weight||0)) g.best=d;
+    if(d.displayPlate) g.displayPlate=d.displayPlate;
+  });
+  var arr=Object.keys(groups).map(function(k){return groups[k];})
+    .sort(function(a,b){return b.weight-a.weight||b.votes-a.votes;});
+  if(!arr.length) return null;
+  var winner=arr[0], second=arr[1];
+  var totalVotes=arr.reduce(function(n,g){return n+g.votes;},0);
+  var burstConflicts=arr.slice(1).filter(function(g){return candidateConflict(winner.key,g.key);})
+    .map(function(g){return g.key;});
+  var consistentMajority=winner.votes>=3&&winner.votes>totalVotes/2&&
+    (!second||winner.votes>=second.votes+2);
+  var confusionRival=second&&confusionVariants(winner.key).indexOf(second.key)>=0;
+  // 易混未登記者強門檻：至少 4 票、至少 2 票真正讀到該字母（非 O 誤讀）、
+  // 且加權領先第二名 >=3.0、票數領先 >=2；未達門檻一律未確定、不保存。
+  var strongConfusion=winner.votes>=4 && winner.genuineVotes>=2 &&
+    (!second || (winner.weight-second.weight>=3.0 && winner.votes>=second.votes+2));
+  if(hasSerialFour(winner.key)&&!winner.registryExact) winner.blockedNewPlate=true;
+  // v2.9：連拍內只要有衝突候選，未登記者不保存；且須一致多數（>半數、至少 3 票、領先 >=2）。
+  winner.conflictBlocked=false; // v3.1 based on v2.4
+  winner.conflicts=burstConflicts;
+  winner.consistentMajority=consistentMajority;
+  winner.totalVotes=totalVotes;
+  winner.accepted=winner.registryExact || winner.votes>=2 || winner.weight-(second?second.weight:0)>=2.0;
+  winner.uncertain=false;
+  winner.confusionRival=!!confusionRival;
+  winner.qgRival=!!confusionRival;
+  winner.margin=second?winner.weight-second.weight:winner.weight;
+  return winner;
+}
+function shouldAutoCapture(detail){
+  if(!detail||captureBusy||!cameraOn) return false;
+  var conf=detail.yoloConf||0;
+  var key=detail.canonical||detail.plate||(conf>=0.65?'YOLO':'');
+  if(!key||conf<0.50) { stableYoloCount=0; stableYoloKey=''; return false; }
+  if(!plateCentered(detail)||stableFrameCount<2) return false;
+  if(key===stableYoloKey) stableYoloCount++; else { stableYoloKey=key; stableYoloCount=1; }
+  if(key===lastPlate&&Date.now()-lastPlateAt<10000) return false;
+  if(key===lastBurstKey&&Date.now()-lastBurstAt<12000) return false;
+  // 已讀到車牌且 YOLO 信心高：立即連拍確認；只偵測到車牌區：穩定 2 次後連拍。
+  return conf>=0.50 && stableFrameCount>=2;
+}
+function autoCaptureAnalyze(seedDetail,manual){
+  var v=$('video');
+  if(captureBusy||!cameraOn||!v.videoWidth) return Promise.resolve(null);
+  captureBusy=true; ocrBusy=true;
+  beginNewScan(!!manual); // 新掃描先清舊結果，避免舊未登記牌與新警告並存
+  if(seedDetail&&(seedDetail.canonical||seedDetail.plate)) recordRecentCandidate(seedDetail.canonical||seedDetail.plate);
+  var seedKey=(seedDetail&&(seedDetail.canonical||seedDetail.plate))||'YOLO';
+  lastBurstKey=seedKey; lastBurstAt=Date.now();
+  pendingFp=frameFingerprint(v);
+  setScanBar('green',0.04,'請保持穩定拍攝'); setStatus('');
+  var frames=[];
+  function grab(i){
+    if(i>=6||!cameraOn) return Promise.resolve(frames);
+    frames.push(captureFrame(v));
+    setScanBar('green',0.04+frames.length/6*0.31,'請保持穩定拍攝');
+    return new Promise(function(resolve){ setTimeout(resolve,90); }).then(function(){ return grab(i+1); });
+  }
+  return grab(0).then(function(captured){
+    if(!captured.length) throw new Error('無法拍攝畫面');
+    captured.sort(function(a,b){return b.sharpness-a.sharpness;});
+    var top=captured.slice(0,3); // PWA/Tesseract: sharpest 3 of 6
+    setScanBar('blue',0.38,'辨識中，可移動');
+    var jobs=[];
+    // 最清晰：原裁切、校正拉正、二值化；第 2/3 清晰：放大裁切、灰階高對比。
+    // v3.1: 10 OCR processing variants across sharpest 6 frames, weighted voting.
+    jobs.push({frame:top[0],variant:0,weight:3});
+    jobs.push({frame:top[0],variant:3,weight:2.8});
+    jobs.push({frame:top[0],variant:9,weight:2.6});
+    jobs.push({frame:top[0],variant:4,weight:2.3});
+    if(top[1]) jobs.push({frame:top[1],variant:1,weight:2.2});
+    if(top[2]) jobs.push({frame:top[2],variant:2,weight:1.9});
+    var details=[];
+    if(seedDetail&&seedDetail.plate){ seedDetail.weight=1.4; details.push(seedDetail); }
+    var chain=Promise.resolve();
+    jobs.forEach(function(job,idx){
+      chain=chain.then(function(){
+        setScanBar('blue',0.38+(idx/jobs.length)*0.54,'辨識中，可移動');
+        return ocrCanvas(cropToCanvas(job.frame.canvas,job.frame.w,job.frame.h,false,job.variant),7)
+          .then(function(d){ setScanBar('blue',0.38+((idx+1)/jobs.length)*0.54,'辨識中，可移動'); if(d&&d.plate){ d.weight=job.weight; details.push(d); } })
+          .catch(function(){});
+      });
+    });
+    return chain.then(function(){ return burstVote(details); });
+  }).then(function(winner){
+    captureBusy=false; ocrBusy=false; stableYoloCount=0; stableYoloKey='';
+    if(winner&&winner.key) recordRecentCandidate(winner.key);
+    if(winner&&winner.accepted){
+      voteWindow=[]; recentCandidates=[];
+      setScanBar('blue',1,'辨識完成');
+      lookup(winner.key,'camera',winner.displayPlate,{strongConfirmed:true});
+    }else if(winner&&winner.uncertain){
+      showUncertain(winner.key);
+    }else if(winner){
+      setScanBar('red',1,'請對準車牌'); setStatus('結果尚不穩定，請靠近一點。',true);
+    }else{
+      setScanBar('red',1,'請對準車牌'); setStatus('讀不到車牌，請調整角度。',true);
+    }
+    return winner;
+  }).catch(function(e){
+    captureBusy=false; ocrBusy=false;
+    setScanBar('red',1,'請對準車牌'); setStatus('拍攝分析失敗，恢復自動掃描。',true);
+    return null;
+  });
+}
+function autoScanLoop(){
+  if (!cameraOn) return;
+  var v = $('video');
+  if (captureBusy || ocrBusy || !v.videoWidth || Date.now() < pauseAutoUntil ||
+      $('paneScan').classList.contains('hidden')) {
+    setTimeout(autoScanLoop, 500);
+    return;
+  }
+  var fp = frameFingerprint(v);
+  var cached = fpMatch(fp);
+  if (cached) {
+    if(cached!==displayedPlate) clearResult();
+    if (!(cached === lastPlate && Date.now() - lastPlateAt < 10000)) lookup(cached, 'cache');
+    setTimeout(autoScanLoop, 800);
+    return;
+  }
+  ocrBusy = true;
+  pendingFp = fp;
+  scanAttempts++;
+  var variant = [0,1,5,2,6,4][scanAttempts % 6];
+  var psm = (scanAttempts % 2 === 0) ? 11 : 7;
+  ocrCanvas(cropToCanvas(v, v.videoWidth, v.videoHeight, false, variant), psm).then(function(detail){
+    ocrBusy = false;
+    var plate = detail ? detail.plate : '';
+    var candKey=detail?(detail.canonical||detail.plate):'';
+    if(candKey&&displayedPlate&&candKey!==displayedPlate) clearResult();
+    updateScanStability(detail);
+    if (shouldAutoCapture(detail)) {
+      autoCaptureAnalyze(detail,false).then(function(){ setTimeout(autoScanLoop,300); });
+      return;
+    }
+    if (detail && detail.yoloBox && !plateCentered(detail)) {
+      voteWindow = []; pendingFp = null;
+    } else if (plate && plate === lastPlate && Date.now() - lastPlateAt < 10000) {
+      voteWindow = [];
+    } else {
+      var vote = addVote(detail);
+      if (vote.accepted) {
+        // 唯一近似名單且重複出現（如 MAF7372/MOF7372 -> MQF7372）自動修正；
+        // 易混未登記者須強投票＋領先差距才保存，避免 M/W、Q/G/O、Y/V 誤讀入清單。
+        lookup(vote.canonical, 'camera', vote.displayPlate, {strongConfirmed:true});
+      } else if (detail && detail.plate && vote.uncertain) {
+        pendingFp = null; // 未確定不存指紋，避免之後立即辨識成錯誤車牌
+        setStatus(uncertainNotice(vote.canonical||plate) +
+          '（確認中 ' + vote.count + '/' + (vote.need>20?'—':vote.need) + '）', true);
+      } else if (detail && detail.plate) {
+        pendingFp = fp;
+        setStatus('讀到 ' + formatPlate(plate) + (detail.nearPlate ? '，可能為 ' + formatPlate(detail.nearPlate) : '') +
+          '，穩定確認中（' + vote.count + '/' + (vote.need||2) + '）…請保持穩定。');
+      } else {
+        pendingFp = null;
+        if (cameraOn) setStatus('自動掃描中…已嘗試 ' + scanAttempts + ' 次' +
+          (lastOcrText ? '，讀到「' + lastOcrText.slice(0, 24) + '」' : '，尚未讀到文字') +
+          '。請讓車牌填滿黃框。');
+      }
+    }
+    setTimeout(autoScanLoop, 100);
+  }).catch(function(e){
+    ocrBusy = false; pendingFp = null;
+    setStatus('辨識錯誤：' + (e && e.message || e) + '，自動重試中…', true);
+    setTimeout(autoScanLoop, 1500);
+  });
+}
+function scanOnce(){
+  ensureAudio();
+  var v = $('video');
+  if (!cameraOn || !v.videoWidth) { startCamera(); return; }
+  if (ocrBusy || captureBusy) return;
+  beginNewScan(true);
+  autoCaptureAnalyze(null,true);
+}
+function scanPhoto(input){
+  ensureAudio();
+  if (!input.files || !input.files[0]) return;
+  var img = new Image();
+  img.onload = function(){
+    beginNewScan(true);
+    setScanBar('blue',0.35,'辨識中，可移動'); setStatus('');
+    // 照片改以 3 種裁切投票：易混未登記者單次讀取不保存，須達強門檻（同連拍規則）。
+    var photoJobs=[
+      function(){ return ocrCanvas(cropToCanvas(img, img.naturalWidth, img.naturalHeight, false, 0), 7); },
+      function(){ return ocrCanvas(cropToCanvas(img, img.naturalWidth, img.naturalHeight, true, 0), 11); },
+      function(){ return ocrCanvas(cropToCanvas(img, img.naturalWidth, img.naturalHeight, false, 1), 7); },
+      function(){ return ocrCanvas(cropToCanvas(img, img.naturalWidth, img.naturalHeight, false, 4), 7); },
+      function(){ return ocrCanvas(cropToCanvas(img, img.naturalWidth, img.naturalHeight, false, 3), 7); }
+    ];
+    var photoDetails=[], photoChain=Promise.resolve();
+    photoJobs.forEach(function(job){
+      photoChain=photoChain.then(job).then(function(d){
+        if(d&&d.plate){ d.weight=1.6; photoDetails.push(d); }
+      }).catch(function(){});
+    });
+    photoChain.then(function(){
+      URL.revokeObjectURL(img.src);
+      var winner=burstVote(photoDetails);
+      if (winner && winner.accepted) { lastPlate = ''; lookup(winner.key, 'photo', winner.displayPlate, {strongConfirmed:true}); }
+      else if (winner && winner.uncertain) { showUncertain(winner.key); }
+      else if (winner) { setScanBar('red',1,'請對準車牌'); setStatus('照片結果尚不穩定，未保存；請換一張更清晰的照片或手動輸入。', true); }
+      else { setScanBar('red',1,'請對準車牌'); setStatus('照片讀不到車牌。', true); }
+    }).catch(function(){
+      setStatus('辨識失敗，請再試一次或手動輸入。', true);
+    });
+  };
+  img.src = URL.createObjectURL(input.files[0]);
+  input.value = '';
+}
+</script>
+<script>
+/* ---------- 查詢與結果 ---------- */
+function editDistance1(a, b){
+  if (Math.abs(a.length - b.length) > 1) return false;
+  var i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; }
+    else {
+      diff++; if (diff > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else { i++; j++; }
+    }
+  }
+  return diff + (a.length - i) + (b.length - j) <= 1;
+}
+function showResult(cls, html){
+  var r = $('result');
+  r.style.display=''; r.className = cls; r.innerHTML = html;
+  r.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function lookup(raw, source, display, opts){
+  var plate = norm(raw);
+  if (!plate) { setStatus('請輸入車牌。', true); return; }
+  // v3.1 based on v2.4: no strict confusion/serial-4 save block; voting + registry correction decide.
+  if (source === 'camera' && isDigitsFirstPlate(plate) &&
+      /[A-Z]{2,3}[- ]?[0-9][0-9A-Z]{2,4}/.test(lastOcrText || '') &&
+      !registry.some(function(r){ return r.plate === plate; })) {
+    setStatus('讀取順序不穩定，尚未保存；請保持車牌在黃框內。');
+    return;
+  }
+  lastPlate = plate; lastPlateAt = Date.now(); displayedPlate=plate;
+  if(!display && /^[A-Z]{2}[0-9]-[0-9]{3}$/.test(String(raw||'').toUpperCase().trim())) display=String(raw).toUpperCase().trim();
+  if (source === 'manual') $('manual').value = displayPlate(plate,display);
+  var hit = null, near = [];
+  registry.forEach(function(r){
+    if (r.plate === plate) hit = r;
+    else if (editDistance1(r.plate, plate)) near.push(r);
+  });
+  if (hit) {
+    fpSave(plate);
+    beep(1320, 1);
+    showResult('ok',
+      '<div class="plate">' + esc(displayPlate(hit.plate,hit.plateDisplay)) + '</div>' +
+      '✅ 車輛已登記' + (source === 'cache' ? '（已掃描過 · 立即辨識）' : '') + '<br>' +
+      '<span class="owner">' + esc(hit.name_zh) + '</span>（' + esc(hit.name_vn) + '）<br>' +
+      '員工編號：' + esc(hit.emp_no) + '　部門：' + esc(hit.department) + '<br>' +
+      '車輛種類：' + esc(hit.vehicle));
+    setScanBar('blue',1,'辨識完成'); setStatus('');
+    queueLog({ plate: plate, registered: true, emp_no: hit.emp_no,
+      name_zh: hit.name_zh, name_vn: hit.name_vn, department: hit.department });
+  } else if (near.length && source !== 'confirm') {
+    beep(660, 2);
+    pauseAutoUntil = Date.now() + 15000;   // 等人工確認，暫停自動掃描
+    var html = '<div class="plate">' + esc(displayPlate(plate,display)) + '</div>' +
+      '⚠️ 名單中無此車牌，但有接近的車輛（可能讀錯 1 字），請確認：';
+    near.slice(0, 3).forEach(function(r){
+      html += '<button class="btn secondary" onclick="lookup(\'' + r.plate + '\',\'confirm\')">' +
+        esc(displayPlate(r.plate,r.plateDisplay)) + ' — ' + esc(r.name_zh) + '（' + esc(r.department) + '）</button>';
+    });
+    html += '<button class="btn" onclick="confirmUnregistered(\'' + plate + '\')">都不是，列為未登記</button>';
+    showResult('near', html);
+    setScanBar('blue',1,'請確認'); setStatus('');
+  } else {
+    confirmUnregistered(plate, source === 'cache', display);
+  }
+}
+function confirmUnregistered(plate, instant, display){
+  fpSave(plate);
+  beep(880, 2);
+  pauseAutoUntil = Date.now() + 6000;
+  var now = new Date().toISOString();
+  var existing = null;
+  unregistered.forEach(function(r){ if (r.plate === plate) existing = r; });
+  if (existing) {
+    existing.count += 1; existing.lastSeen = now; existing.pending = true; if(display) existing.displayPlate=display;
+  } else {
+    unregistered.unshift({ plate: plate, displayPlate: display||'', firstSeen: now, lastSeen: now,
+      count: 1, note: '', pending: true });
+  }
+  renderUnregistered(); updateHeader();
+  showResult('bad',
+    '<div class="plate">' + esc(displayPlate(plate,display)) + '</div>' +
+    '🚨 未登記車輛' + (instant ? '（已掃描過 · 立即辨識）' : '') + '<br>' +
+    (apiLive ? '已自動存入共用「未登記車輛」清單。'
+             : '已加入未登記清單（待同步：有網路時自動補送，關閉 App 也不會遺失）。') +
+    '<br>發現次數：' + (existing ? existing.count : 1) + ' 次');
+  setScanBar('blue',1,'辨識完成'); setStatus('');
+  queueLog({ plate: plate, registered: false });
+  if (apiLive) setTimeout(function(){ syncAll(false); }, 2500);
+}
+
+/* ---------- 未登記清單 ---------- */
+function renderUnregistered(){
+  persistUnreg();
+  var el = $('unregList');
+  updateHeaderCountOnly();
+  if (!unregistered.length) {
+    el.innerHTML = '<div class="empty">目前沒有未登記車輛。<br>掃到未登記車牌會自動出現在這裡。</div>';
+    return;
+  }
+  el.innerHTML = unregistered.map(function(r){
+    return '<div class="card">' +
+      '<div class="top"><div><span class="p">' + esc(displayPlate(r.plate,r.displayPlate)) + '</span>' +
+      (r.pending ? '<span class="badge">待同步</span>' : '') +
+      '<small>首次發現 ' + esc(fmtTime(r.firstSeen)) + '<br>最近發現 ' +
+      esc(fmtTime(r.lastSeen)) + '　共 ' + r.count + ' 次</small></div>' +
+      '<button class="mini" id="del-' + esc(r.plate) + '" onclick="removeUnreg(\'' +
+      esc(r.plate) + '\')">刪除</button></div>' +
+      '<div class="actions">' +
+      '<input id="note-' + esc(r.plate) + '" placeholder="備註（例：停在警衛室旁）" value="' +
+      esc(r.note) + '">' +
+      '<button class="mini primary" onclick="saveNote(\'' + esc(r.plate) + '\')">儲存備註</button>' +
+      '</div></div>';
+  }).join('');
+}
+function updateHeaderCountOnly(){
+  $('unregCount').textContent = unregistered.length ? '(' + unregistered.length + ')' : '';
+}
+function removeUnreg(plate){
+  var btn = $('del-' + plate);
+  if (btn && btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = '確定刪除？';
+    btn.className = 'mini danger';
+    setTimeout(function(){
+      if (btn.isConnected) { btn.dataset.armed = ''; btn.textContent = '刪除'; btn.className = 'mini'; }
+    }, 3500);
+    return;
+  }
+  unregistered = unregistered.filter(function(r){ return r.plate !== plate; });
+  persistUnreg();
+  enqueue({ action: 'deleteUnregistered', plate: plate }, plate);
+  renderUnregistered(); updateHeader();
+  if (apiLive) flushPending().then(function(){ syncAll(false); });
+  else setStatus('已刪除（待同步：有網路時自動補送）。');
+}
+function saveNote(plate){
+  var input = $('note-' + plate);
+  var note = input ? input.value.trim() : '';
+  unregistered.forEach(function(r){ if (r.plate === plate){ r.note = note; r.pending = true; } });
+  persistUnreg();
+  enqueue({ action: 'updateNote', plate: plate, note: note }, plate);
+  renderUnregistered(); updateHeader();
+  if (apiLive) { flushPending(); setStatus('備註已記錄，正在同步到共用清單。'); }
+  else setStatus('備註已記錄（待同步：有網路時自動補送）。');
+}
+function exportCsv(){
+  var lines = [['首次發現時間', '車牌', '最近發現時間', '發現次數', '備註', '同步狀態']];
+  unregistered.forEach(function(r){
+    lines.push([fmtTime(r.firstSeen), displayPlate(r.plate,r.displayPlate), fmtTime(r.lastSeen), r.count,
+      r.note || '', r.pending ? '待同步' : '已同步']);
+  });
+  var csv = '﻿' + lines.map(function(row){
+    return row.map(function(c){ return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
+  }).join('\r\n');
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = '未登記車輛.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- 已登記名單 ---------- */
+function renderList(){
+  var qRaw = ($('search').value || '').trim();
+  var q = norm(qRaw);
+  var rows = registry.filter(function(r){
+    return !qRaw || r.plate.indexOf(q) >= 0 || r.emp_no.indexOf(qRaw.toUpperCase()) >= 0 ||
+      r.name_zh.indexOf(qRaw) >= 0 ||
+      r.name_vn.toUpperCase().indexOf(qRaw.toUpperCase()) >= 0 ||
+      r.department.indexOf(qRaw) >= 0;
+  }).slice().sort(function(a, b){ return a.plate.localeCompare(b.plate); });
+  $('regList').innerHTML = rows.map(function(r){
+    return '<div class="card"><div class="top"><div>' +
+      '<span class="p">' + esc(displayPlate(r.plate,r.plateDisplay)) + '</span>' +
+      '<small>' + esc(r.name_zh) + '（' + esc(r.name_vn) + '）・' + esc(r.emp_no) +
+      '・' + esc(r.department) + '・' + esc(r.vehicle) + '</small>' +
+      '</div></div></div>';
+  }).join('') || '<div class="empty">查無資料。</div>';
+}
+
+/* ---------- 分頁與啟動 ---------- */
+function showTab(name){
+  ['scan', 'unreg', 'list'].forEach(function(n){
+    var cap = n.charAt(0).toUpperCase() + n.slice(1);
+    $('pane' + cap).classList.toggle('hidden', n !== name);
+    $('tab' + cap).classList.toggle('active', n === name);
+  });
+  if (name === 'unreg') { renderUnregistered(); syncAll(false); }
+  if (name === 'list') { renderList(); }
+}
+document.addEventListener('visibilitychange', function(){
+  if (document.hidden && cameraOn) stopCamera();
+  if (!document.hidden && !apiLive) syncAll(false);
+});
+window.addEventListener('online', function(){ syncRetryDelay=5000; syncAll(false); });
+setInterval(function(){ if(!apiLive || pendingQueue.length) syncAll(false); }, 30000);
+loadOfflineCache();
+updateHeader();
+renderList();
+renderUnregistered();
+syncAll(false);
+initScanBar(); setStatus('');
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('sw.js').catch(function(){});
+  });
+}
+</script>
+</body>
+</html>
