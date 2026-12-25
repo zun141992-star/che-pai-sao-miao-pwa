@@ -2,7 +2,7 @@
    App shell + Tesseract OCR files are cached so the app opens and
    recognizes plates offline after the first online load.
    Google Sheets API (script.google.com) is never cached. */
-var CACHE = 'che-pai-pwa-v4';
+var CACHE = 'che-pai-pwa-v5';
 var SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',

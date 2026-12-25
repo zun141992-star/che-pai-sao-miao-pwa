@@ -142,6 +142,9 @@
     #result .plate{font-size:28px}
     .tabs button{font-size:15px}
   }
+  .vehfilter{display:flex;gap:8px;margin:0 0 10px;flex-wrap:wrap}
+  .vehfilter button{flex:1;min-width:70px;padding:10px 6px;border-radius:12px;border:1px solid var(--line,#334155);background:var(--card,#1e293b);color:var(--text,#e2e8f0);font-size:15px;font-weight:700;cursor:pointer}
+  .vehfilter button.active{background:var(--blue,#1e88e5);border-color:var(--blue,#1e88e5);color:#fff}
 </style>
 </head>
 <body>
@@ -201,6 +204,12 @@
   <section id="paneList" class="hidden">
     <div class="row" style="margin:0 0 10px">
       <input id="search" placeholder="搜尋車牌 / 姓名 / 員工編號" oninput="renderList()" style="text-transform:none;font-size:16px">
+    </div>
+    <div class="vehfilter">
+      <button id="vehFilterAll" class="active" onclick="setVehicleFilter('all')">全部</button>
+      <button id="vehFilterMoto" onclick="setVehicleFilter('moto')">機車</button>
+      <button id="vehFilterCar" onclick="setVehicleFilter('car')">汽車</button>
+      <button id="vehFilterElec" onclick="setVehicleFilter('elec')">電動車</button>
     </div>
     <div id="regList"></div>
     <button class="btn secondary" onclick="syncAll(true)">更新名單</button>
@@ -1606,10 +1615,19 @@ function exportCsv(){
 }
 
 /* ---------- 已登記名單 ---------- */
+var vehicleFilter='all';
+function vehicleKind(r){ var v=String(r.vehicle||''); if(v.indexOf('汽車')>=0) return 'car'; if(v.indexOf('電動')>=0) return 'elec'; return 'moto'; }
+function setVehicleFilter(k){ vehicleFilter=k; renderList(); }
 function renderList(){
+  var counts={all:registry.length,moto:0,car:0,elec:0};
+  registry.forEach(function(r){ counts[vehicleKind(r)]++; });
+  [['vehFilterAll','all','全部'],['vehFilterMoto','moto','機車'],['vehFilterCar','car','汽車'],['vehFilterElec','elec','電動車']].forEach(function(x){
+    var b=$(x[0]); if(b){ b.textContent=x[2]+'（'+counts[x[1]]+'）'; b.className=vehicleFilter===x[1]?'active':''; }
+  });
   var qRaw = ($('search').value || '').trim();
   var q = norm(qRaw);
   var rows = registry.filter(function(r){
+    if(vehicleFilter!=='all' && vehicleKind(r)!==vehicleFilter) return false;
     return !qRaw || r.plate.indexOf(q) >= 0 || r.emp_no.indexOf(qRaw.toUpperCase()) >= 0 ||
       r.name_zh.indexOf(qRaw) >= 0 ||
       r.name_vn.toUpperCase().indexOf(qRaw.toUpperCase()) >= 0 ||
